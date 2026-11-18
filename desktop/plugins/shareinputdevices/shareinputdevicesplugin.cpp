@@ -147,10 +147,6 @@ ShareInputDevicesPlugin::ShareInputDevicesPlugin(QObject *parent, const QVariant
         } else if (m_lastPhonePacket.hasExpired(kPhoneSilenceLimitMs)) {
             qCWarning(KDECONNECT_PLUGIN_SHAREINPUTDEVICES) << "The phone has been silent for" << kPhoneSilenceLimitMs << "ms, taking the pointer back";
             giveBack();
-            Daemon::instance()->sendSimpleNotification(u"notification"_s,
-                                                       i18n("Phone Leap"),
-                                                       i18n("The phone stopped responding, so the pointer was given back to this computer."),
-                                                       u"dialog-input-devices"_s);
         }
     });
     connect(m_inputCaptureSession, &InputCaptureBackend::key, this, [this](Qt::Key key, Qt::KeyboardModifiers modifiers, const QString &text) {

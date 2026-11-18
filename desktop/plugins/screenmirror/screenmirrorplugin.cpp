@@ -6,6 +6,8 @@
 
 #include "screenmirrorplugin.h"
 
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QLocalSocket>
 #include <QProcess>
@@ -16,6 +18,7 @@
 #include <core/device.h>
 
 #include "audioplayer.h"
+#include "draglimits.h"
 #include "plugin_screenmirror_debug.h"
 #include "streamrelay.h"
 
@@ -27,6 +30,8 @@ using namespace Qt::StringLiterals;
 #define PACKET_TYPE_MIRROR_STOP u"kdeconnect.mirror.stop"_s
 #define PACKET_TYPE_MIRROR_OPEN u"kdeconnect.mirror.open"_s
 #define PACKET_TYPE_MIRROR_HANDOFF_RETURN u"kdeconnect.mirror.handoff.return"_s
+#define PACKET_TYPE_MIRROR_DRAG u"kdeconnect.mirror.drag"_s
+#define PACKET_TYPE_MIRROR_DRAG_STATE u"kdeconnect.mirror.drag.state"_s
 #define PACKET_TYPE_MIRROR_STATUS u"kdeconnect.mirror.status"_s
 #define PACKET_TYPE_MIRROR_APPS u"kdeconnect.mirror.apps"_s
 #define PACKET_TYPE_MIRROR_ICONS u"kdeconnect.mirror.icons"_s
@@ -151,6 +156,36 @@ void ScreenMirrorPlugin::returnToPhone(const QString &sessionId)
     }
 }
 
+bool ScreenMirrorPlugin::beginDrag(const QString &sessionId, const QString &kind, const QString &data, const QString &mimeType)
+{
+    if (!m_sessions.contains(sessionId)) {
+        return false;
+    }
+    NetworkPacket np(PACKET_TYPE_MIRROR_DRAG, {{u"sessionId"_s, sessionId}, {u"action"_s, u"begin"_s}, {u"kind"_s, kind}});
+    if (kind == "text"_L1) {
+        np.set(u"text"_s, data.left(DragLimits::MaxText));
+    } else if (kind == "file"_L1) {
+        const QFileInfo info(data);
+        if (!info.isFile() || !info.isReadable() || info.size() <= 0 || info.size() > DragLimits::MaxFileBytes) {
+            return false;
+        }
+        np.setPayload(QSharedPointer<QFile>::create(data), info.size());
+        np.set(u"name"_s, info.fileName());
+        np.set(u"mime"_s, mimeType);
+    } else {
+        return false;
+    }
+    return sendPacket(np);
+}
+
+void ScreenMirrorPlugin::cancelDrag(const QString &sessionId)
+{
+    if (m_sessions.contains(sessionId)) {
+        NetworkPacket np(PACKET_TYPE_MIRROR_DRAG, {{u"sessionId"_s, sessionId}, {u"action"_s, u"cancel"_s}});
+        sendPacket(np);
+    }
+}
+
 int ScreenMirrorPlugin::phoneEdge() const
 {
     const KdeConnectPlugin *share = device()->plugin(u"kdeconnect_shareinputdevices"_s);
@@ -193,6 +228,8 @@ void ScreenMirrorPlugin::receivePacket(const NetworkPacket &np)
         if (s != m_sessions.end() && !state.startsWith("screen_"_L1)) {
             destroySession(id, false);
         }
+    } else if (np.type() == PACKET_TYPE_MIRROR_DRAG_STATE) {
+        Q_EMIT dragStateChanged(id, np.get<QString>(u"state"_s), np.get<bool>(u"accepted"_s, false));
     } else if (np.type() == PACKET_TYPE_MIRROR_APPS) {
         Q_EMIT appsReceived(json(u"apps"_s));
     } else if (np.type() == PACKET_TYPE_MIRROR_ICONS) {

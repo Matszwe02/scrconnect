@@ -60,10 +60,15 @@ import kotlin.concurrent.thread
  *     mirror.stop     {sessionId}
  *     mirror.open     {sessionId, notificationId, package}  open a notification's target in an existing window
  *     mirror.handoff.return {sessionId}  the window's app goes back to the phone
+ *     mirror.drag     {sessionId, action: "begin", kind: "text"|"file", text? | name, mime? + payload}  something is being dragged over
+ *                     the window: the phone puts a transparent window over the mirrored display and answers mirror.drag.state ready;
+ *                     the computer then injects the touch (control) that drags it onto the app below
+ *     mirror.drag     {sessionId, action: "cancel"}  the pointer left the window without dropping
  *   phone -> computer
  *     mirror.status   {sessionId, state: "needs_setup"|"stopped"|"error"|"screen_off"|"screen_on", message?}
  *     mirror.apps     {apps: [{label, package, system}]}
  *     mirror.icons    {icons: [{package, icon (base64 PNG)}]}
+ *     mirror.drag.state {sessionId, state: "ready"|"failed"|"ended", accepted? (ended), message? (failed)}
  *     mirror.video / mirror.audio  {sessionId} + endless payload
  */
 @LoadablePlugin
@@ -71,8 +76,8 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
     override val displayName: String get() = context.getString(R.string.pref_plugin_screenmirror)
     override val description: String get() = context.getString(R.string.pref_plugin_screenmirror_desc)
     override val isCompatible: Boolean get() = super.isCompatible && SelfAdb.isSupported()
-    override val supportedPacketTypes = arrayOf(APPS_REQUEST, REQUEST, CONTROL, STOP, OPEN, HANDOFF_RETURN)
-    override val outgoingPacketTypes = arrayOf(STATUS, APPS, ICONS, VIDEO, AUDIO)
+    override val supportedPacketTypes = arrayOf(APPS_REQUEST, REQUEST, CONTROL, STOP, OPEN, HANDOFF_RETURN, DRAG)
+    override val outgoingPacketTypes = arrayOf(STATUS, APPS, ICONS, VIDEO, AUDIO, DRAG_STATE)
     override val hasSettings = true
     override val settingsScope = SettingsScope.PER_DEVICE
     override val idKey = "sessionId"
@@ -108,6 +113,9 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
     private val sessions = ConcurrentHashMap<String, Live>()
 
     private val control = Executors.newSingleThreadExecutor()
+
+    // Lazy: the plugin's context is set after its constructor ran
+    private val drags by lazy { DragHandler(context, ::reportDrag) }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -185,6 +193,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
 
     override fun onDestroy() {
         context.unregisterReceiver(screenReceiver)
+        drags.closeAll()
         sessions.values.forEach { it.close() }
         sessions.clear()
         updateAwake()
@@ -201,8 +210,29 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
             STOP -> stop(id)
             OPEN -> executor.execute { sessions[id]?.let { openNotification(id, it, np.getString("notificationId", ""), np.getStringOrNull("package")) } }
             HANDOFF_RETURN -> executor.execute { handoffReturn(id) }
+            DRAG -> drag(id, np)
         }
         return true
+    }
+
+    private fun reportDrag(id: String, state: String, accepted: Boolean?, message: String?) {
+        val np = NetworkPacket(DRAG_STATE)
+        np["sessionId"] = id
+        np["state"] = state
+        accepted?.let { np["accepted"] = it }
+        message?.let { np["message"] = it }
+        device.sendPacket(np)
+    }
+
+    private fun drag(id: String, np: NetworkPacket) {
+        if (np.getString("action", "") != "begin") return drags.cancel(id)
+        val live = sessions[id] ?: return
+        val generation = drags.next(id)
+        executor.execute {
+            // An app window is a display of its own, and so is where the drop has to happen
+            val display = if (live.app) live.session.awaitDisplayId() else Display.DEFAULT_DISPLAY
+            drags.run(id, generation, display, np)
+        }
     }
 
     private fun send(id: String, message: ByteArray) {
@@ -397,6 +427,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
     }
 
     private fun stop(id: String) {
+        drags.cancel(id)
         sessions.remove(id)?.close()
         updateAwake()
     }
@@ -408,6 +439,8 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         private const val STOP = "kdeconnect.mirror.stop"
         private const val OPEN = "kdeconnect.mirror.open"
         private const val HANDOFF_RETURN = "kdeconnect.mirror.handoff.return"
+        private const val DRAG = "kdeconnect.mirror.drag"
+        private const val DRAG_STATE = "kdeconnect.mirror.drag.state"
         private const val HANDOFF_CHECK_MS = 2000L
         private const val PREF_OPEN_ON_PC = "mirror_open_on_pc"
         private const val STATUS = "kdeconnect.mirror.status"

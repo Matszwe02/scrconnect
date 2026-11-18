@@ -45,11 +45,21 @@ public:
     /** An app dragged out of the phone with Phone Leap: opens it in a window that follows the pointer. */
     Q_INVOKABLE void openHandoffWindow(const QString &packageName, const QString &label, int taskId, int x, int y);
     Q_SCRIPTABLE void returnToPhone(const QString &sessionId);
+
+    /**
+     * Something is being dragged over a viewer: kind "text" (data: the text) or "file" (data: a local path, mimeType: its type).
+     * The phone answers with dragStateChanged "ready" or "failed". False when it cannot be sent at all.
+     */
+    Q_SCRIPTABLE bool beginDrag(const QString &sessionId, const QString &kind, const QString &data, const QString &mimeType);
+    /** The pointer left the viewer without dropping. */
+    Q_SCRIPTABLE void cancelDrag(const QString &sessionId);
     /** The screen edge (Qt::Edge) behind which Phone Leap puts the phone, 0 if that plugin is off. */
     Q_SCRIPTABLE int phoneEdge() const;
 
 Q_SIGNALS:
     Q_SCRIPTABLE void statusChanged(const QString &sessionId, const QString &state, const QString &message);
+    /** state: "ready" (inject the touch that starts the drag), "failed", "ended" (accepted: an app took the drop). */
+    Q_SCRIPTABLE void dragStateChanged(const QString &sessionId, const QString &state, bool accepted);
     Q_SCRIPTABLE void appsReceived(const QString &json);
     Q_SCRIPTABLE void iconsReceived(const QString &json);
 

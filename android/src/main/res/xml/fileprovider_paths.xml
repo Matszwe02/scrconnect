@@ -11,4 +11,5 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
         name="external_files"
         path="." />
     <external-files-path name="images" path="Pictures" />
+    <cache-path name="drag" path="drag/" />
 </paths>

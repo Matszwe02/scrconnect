@@ -19,10 +19,12 @@
         "kdeconnect.mirror.control",
         "kdeconnect.mirror.stop",
         "kdeconnect.mirror.open",
-        "kdeconnect.mirror.handoff.return"
+        "kdeconnect.mirror.handoff.return",
+        "kdeconnect.mirror.drag"
     ],
     "X-KdeConnect-SupportedPacketType": [
         "kdeconnect.mirror.status",
+        "kdeconnect.mirror.drag.state",
         "kdeconnect.mirror.apps",
         "kdeconnect.mirror.icons",
         "kdeconnect.mirror.video",

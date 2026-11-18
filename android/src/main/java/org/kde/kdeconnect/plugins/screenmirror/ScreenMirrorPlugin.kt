@@ -301,6 +301,8 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
             }
         }
         stop(id)
+        // A dark phone drops input: wake it so the app is interactive from the start (the wake lock then holds it on)
+        if (app && OWN_DISPLAY_POWER && !interactive) wakePhone()
         val session = ScrcpySession(context, options, audio = audio && !ownAppAudio)
         try {
             session.start()

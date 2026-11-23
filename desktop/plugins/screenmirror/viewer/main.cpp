@@ -8,11 +8,10 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
-#include <QDBusInterface>
-#include <QDBusReply>
 #include <QScreen>
 
 #include "applauncherdialog.h"
+#include "dbusinterfaces.h"
 #include "mirrorwindow.h"
 
 using namespace Qt::StringLiterals;
@@ -37,8 +36,8 @@ int main(int argc, char **argv)
 
     MirrorOptions options{parser.value(u"device"_s), parser.value(u"app"_s), parser.value(u"label"_s), parser.value(u"attach"_s)};
     if (options.deviceId.isEmpty()) {
-        QDBusInterface daemon(u"org.kde.kdeconnect"_s, u"/modules/kdeconnect"_s, u"org.kde.kdeconnect.daemon"_s);
-        const QDBusReply<QStringList> devices = daemon.call(u"devices"_s, true, true);
+        QDBusPendingReply<QStringList> devices = DaemonDbusInterface().devices(true, true);
+        devices.waitForFinished();
         if (!devices.isValid() || devices.value().isEmpty()) {
             qCritical("No connected phone");
             return 1;

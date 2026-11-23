@@ -9,8 +9,6 @@
 #include <KLocalizedString>
 
 #include <QCheckBox>
-#include <QDBusConnection>
-#include <QDBusInterface>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
@@ -45,7 +43,7 @@ AppLauncherDialog::AppLauncherDialog(const QString &deviceId)
     , m_showSystem(new QCheckBox(i18n("Show system apps"), this))
     , m_list(new QListWidget(this))
     , m_status(new QLabel(i18n("Loading the apps from your phone…"), this))
-    , m_plugin(u"org.kde.kdeconnect"_s, u"/modules/kdeconnect/devices/%1/screenmirror"_s.arg(deviceId), u"org.kde.kdeconnect.device.screenmirror"_s)
+    , m_plugin(deviceId)
     , m_cachePath(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/kdeconnect-mirror/apps-%1.json"_s.arg(deviceId))
 {
     setWindowTitle(i18n("Mirror a phone app"));
@@ -82,13 +80,13 @@ AppLauncherDialog::AppLauncherDialog(const QString &deviceId)
     });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
-    QDBusConnection::sessionBus().connect(m_plugin.service(), m_plugin.path(), m_plugin.interface(), u"appsReceived"_s, this, SLOT(onApps(QString)));
-    QDBusConnection::sessionBus().connect(m_plugin.service(), m_plugin.path(), m_plugin.interface(), u"iconsReceived"_s, this, SLOT(onIcons(QString)));
+    connect(&m_plugin, &ScreenMirrorDeviceDbusInterface::appsReceived, this, &AppLauncherDialog::onApps);
+    connect(&m_plugin, &ScreenMirrorDeviceDbusInterface::iconsReceived, this, &AppLauncherDialog::onIcons);
     if (QFile cache(m_cachePath); cache.open(QIODevice::ReadOnly)) {
         m_apps = QJsonDocument::fromJson(cache.readAll()).object();
         populate();
     }
-    m_plugin.call(QDBus::NoBlock, u"requestApps"_s, QStringList());
+    m_plugin.requestApps({});
 }
 
 QString AppLauncherDialog::package() const
@@ -119,7 +117,7 @@ void AppLauncherDialog::onApps(const QString &json)
     populate();
     save();
     if (!missingIcons.isEmpty()) {
-        m_plugin.call(QDBus::NoBlock, u"requestApps"_s, missingIcons);
+        m_plugin.requestApps(missingIcons);
     }
 }
 

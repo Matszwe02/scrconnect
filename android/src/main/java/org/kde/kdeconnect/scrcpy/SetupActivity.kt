@@ -90,6 +90,7 @@ class SetupActivity : AppCompatActivity() {
                     else -> {}
                 }
                 step = next
+                if (next == Step.DONE) error = null
                 delay(2000)
             }
         }

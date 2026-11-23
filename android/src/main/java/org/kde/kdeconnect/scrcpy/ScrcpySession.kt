@@ -33,7 +33,7 @@ class ScrcpySession(
     val audio: Boolean = false,
     val control: Boolean = true,
 ) : Closeable {
-    private val scid = "%08x".format(SecureRandom().nextInt(0x7FFFFFFF))
+    private val scid = "%s%06x".format(SCID_PREFIX, SecureRandom().nextInt(0x1000000)) // marks the servers of this app: others are not ours to reap
 
     // The server deletes its jar shortly after starting: one path per session
     private val remotePath = "/data/local/tmp/kdeconnect-scrcpy-$scid.jar"
@@ -86,6 +86,7 @@ class ScrcpySession(
             if (control) controlInput = opened.next().also { controlStream = it }.openInputStream()
         } catch (e: Exception) {
             close()
+            if (e is InterruptedException) Thread.currentThread().interrupt()
             throw e as? IOException ?: IOException(e)
         }
     }
@@ -102,6 +103,7 @@ class ScrcpySession(
     private fun openSocket(expectDummyByte: Boolean): AdbStream {
         repeat(50) {
             if (closed.get()) throw IOException("Session closed")
+            if (exited.count == 0L) throw IOException("The scrcpy server exited: $log")
             val stream = runCatching { SelfAdb.open(context, "localabstract:scrcpy_$scid") }.getOrNull()
             if (stream != null && (!expectDummyByte || runCatching { SelfAdb.within(stream, SOCKET_TIMEOUT_MS) { stream.openInputStream().read() >= 0 } }.getOrDefault(false))) {
                 return track(stream)
@@ -127,9 +129,10 @@ class ScrcpySession(
                 }
             }
         } catch (_: IOException) {
+        } finally {
+            exited.countDown()
+            displayCreated.countDown()
         }
-        exited.countDown()
-        displayCreated.countDown()
     }
 
     fun awaitDisplayId(timeoutMs: Long = 3000): Int? {
@@ -176,7 +179,7 @@ class ScrcpySession(
         private val live: MutableSet<String> = ConcurrentHashMap.newKeySet()
         private val reaperStarted = AtomicBoolean()
         private const val REAP_INTERVAL_MS = 60_000L
-        private val SERVER_PROCESS = Regex("\\s*(\\d+)\\s+app_process / com\\.genymobile\\.scrcpy\\.Server \\S+ scid=([0-9a-f]+)")
+        private val SERVER_PROCESS = Regex("\\s*(\\d+)\\s+app_process / com\\.genymobile\\.scrcpy\\.Server \\S+ scid=($SCID_PREFIX[0-9a-f]{6})\\b")
 
         /**
          * A scrcpy server whose session is gone (the app died or lost its connection) keeps its virtual display and, with
@@ -209,7 +212,7 @@ class ScrcpySession(
                     Log.w(TAG, "Killing orphaned scrcpy servers: $orphans")
                     SelfAdb.shell(context, "kill ${orphans.joinToString(" ")}")
                 }
-            }
+            }.onFailure { Log.w(TAG, "Cannot look for orphaned scrcpy servers", it) }
         }
 
         private const val TAG = "ScrcpySession"
@@ -218,11 +221,12 @@ class ScrcpySession(
         private const val PUSH_TIMEOUT_MS = 20_000L
         private const val ASSET = "scrcpy-server-v$VERSION.jar"
         private val DISPLAY_ID = Regex("New display: .* \\(id=(\\d+)\\)")
+        private const val SCID_PREFIX = "4b" // hex digits; with 6 more they stay below 0x7FFFFFFF
         private val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
 
         fun codecOption(codec: String?): String? = codec?.takeIf { it == "h265" || it == "av1" }?.let { "video_codec=$it" }
 
-        fun isValidPackageName(name: String?): Boolean = name != null && PACKAGE_NAME.matches(name)
+        fun isValidPackageName(name: String?): Boolean = name != null && name.length <= 255 && PACKAGE_NAME.matches(name)
 
         private fun serverCommand(path: String, args: List<String>) =
             "CLASSPATH=$path app_process / com.genymobile.scrcpy.Server $VERSION ${args.joinToString(" ")} 2>&1"

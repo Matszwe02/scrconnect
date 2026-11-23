@@ -6,7 +6,7 @@
 
 #include "mirrorwindow.h"
 
-#include "../draglimits.h"
+#include "mirrordrag.h"
 
 #include <KLocalizedString>
 
@@ -14,19 +14,11 @@
 #include <QClipboard>
 #include <QCursor>
 #include <QDBusConnection>
-#include <QDBusReply>
 #include <QKeyEvent>
 #include <QMenu>
-#include <QFile>
-#include <QFileInfo>
 #include <QMimeData>
-#include <QMimeDatabase>
-#include <QNetworkRequest>
 #include <QPainter>
-#include <QRegularExpression>
 #include <QScreen>
-#include <QStandardPaths>
-#include <QUuid>
 #include <QWindow>
 
 using namespace Qt::StringLiterals;
@@ -34,15 +26,8 @@ using namespace Qt::StringLiterals;
 namespace
 {
 const QString kService = u"org.kde.kdeconnect"_s;
+const QSize kMinimumSize(200, 200);
 constexpr int kSnapGuard = 150; // pixels from the phone's edge within which a dragged window cannot tile
-const QString kInterface = u"org.kde.kdeconnect.device.screenmirror"_s;
-// Android only takes a drop once the drag has run for a moment and the app under it has answered: a release right after the
-// press (the pointer was released while the phone was still preparing) would be lost
-constexpr int kDragDwellMs = 500;
-constexpr int kDragMoveIntervalMs = 100;
-constexpr int kDropResultMs = 5000; // how long to wait to hear whether an app took the drop
-constexpr qint64 kDragTransferPerMs = 1000; // bytes the phone is allowed to need per millisecond to get a dragged file
-
 // Qt key -> Android keycode, for the keys that do not produce text
 const QHash<int, int> kKeys = {
     {Qt::Key_Return, 66},
@@ -61,36 +46,6 @@ const QHash<int, int> kKeys = {
     {Qt::Key_PageDown, 93},
 };
 
-// A file in the temp folder for the daemon to read while it sends; it goes after a while
-QString dragTempFile(const QString &suffix)
-{
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::TempLocation) + u"/kdeconnect-mirror-"_s + QUuid::createUuid().toString(QUuid::Id128) + u"."_s + suffix;
-    QTimer::singleShot(10 * 60 * 1000, qApp, [path] {
-        QFile::remove(path);
-    });
-    return path;
-}
-
-/** The image of a drag out of a web page: the src of the first <img> of its HTML. Null for anything else. */
-QUrl pageImageUrl(const QMimeData *mime)
-{
-    if (!mime->hasHtml()) {
-        return {};
-    }
-    static const QRegularExpression image(u"<img\\b[^>]*?\\bsrc\\s*=\\s*[\"']([^\"']+)[\"']"_s, QRegularExpression::CaseInsensitiveOption);
-    const QRegularExpressionMatch match = image.match(mime->html());
-    if (!match.hasMatch()) {
-        return {};
-    }
-    QString source = match.captured(1);
-    source.replace(u"&amp;"_s, u"&"_s);
-    if (source.startsWith(u"//"_s)) {
-        source.prepend(u"https:"_s);
-    }
-    const QUrl url(source);
-    return url.scheme() == "http"_L1 || url.scheme() == "https"_L1 ? url : QUrl();
-}
-
 int androidMetaState(Qt::KeyboardModifiers modifiers)
 {
     return (modifiers & Qt::ShiftModifier ? 0x1 : 0) | (modifiers & Qt::AltModifier ? 0x2 : 0) | (modifiers & Qt::ControlModifier ? 0x1000 : 0)
@@ -100,8 +55,9 @@ int androidMetaState(Qt::KeyboardModifiers modifiers)
 
 MirrorWindow::MirrorWindow(const MirrorOptions &options)
     : m_options(options)
-    , m_plugin(kService, u"/modules/kdeconnect/devices/%1/screenmirror"_s.arg(options.deviceId), kInterface)
+    , m_plugin(options.deviceId)
     , m_daemonWatcher(kService, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForOwnerChange)
+    , m_drag(new MirrorDrag(m_plugin, options.deviceId, this))
 {
     // These calls run on the GUI thread: an unresponsive daemon must not freeze the window for the default 25 s each
     m_plugin.setTimeout(3000);
@@ -109,7 +65,7 @@ MirrorWindow::MirrorWindow(const MirrorOptions &options)
     setAttribute(Qt::WA_OpaquePaintEvent);
     setFocusPolicy(Qt::StrongFocus);
     setAcceptDrops(true);
-    setMinimumSize(200, 200);
+    setMinimumSize(kMinimumSize);
     resize(appMode() ? QSize(1024, 720) : QSize(405, 900));
 
     connect(&m_socket, &QLocalSocket::errorOccurred, this, [this](QLocalSocket::LocalSocketError error) {
@@ -153,15 +109,12 @@ MirrorWindow::MirrorWindow(const MirrorOptions &options)
         m_dragArmed = false;
         lockSize(false);
     });
-    m_dropTimer.setSingleShot(true);
-    connect(&m_dropTimer, &QTimer::timeout, this, [this] {
-        giveUpDrag(); // the phone never said: an older version, or not reachable
-    });
+    connect(m_drag, &MirrorDrag::touch, this, &MirrorWindow::sendTouch);
+    connect(m_drag, &MirrorDrag::message, this, &MirrorWindow::flash);
     QDBusConnection::sessionBus().registerObject(u"/MirrorWindow"_s, this, QDBusConnection::ExportScriptableSlots);
 
-    const QString path = m_plugin.path();
-    QDBusConnection::sessionBus().connect(kService, path, kInterface, u"statusChanged"_s, this, SLOT(onStatus(QString, QString, QString)));
-    QDBusConnection::sessionBus().connect(kService, path, kInterface, u"dragStateChanged"_s, this, SLOT(onDragState(QString, QString, bool)));
+    connect(&m_plugin, &ScreenMirrorDeviceDbusInterface::statusChanged, this, &MirrorWindow::onStatus);
+    connect(&m_plugin, &ScreenMirrorDeviceDbusInterface::dragStateChanged, this, &MirrorWindow::onDragState);
 }
 
 MirrorWindow::~MirrorWindow()
@@ -177,9 +130,8 @@ void MirrorWindow::start()
     m_decoder.close();
     m_image = QImage();
     m_frameSize = {};
-    const QDBusReply<int> edge = m_plugin.call(u"phoneEdge"_s);
-    m_phoneEdge = edge.isValid() ? edge.value() : 0;
-    if (appMode() && QGuiApplication::platformName().startsWith("wayland"_L1) && !m_kwin) {
+    m_phoneEdge = m_plugin.phoneEdge().value(); // value() waits for the reply, and is 0 when there is none
+    if (appMode() && KWinScript::isWayland() && !m_kwin) {
         m_kwin = std::make_unique<KWinScript>();
         if (KWinScript::isAvailable() && m_kwin->load(m_followPointer, m_phoneEdge, u"/MirrorWindow"_s, u"org.kde.kdeconnect.mirror.window"_s, u"returnToPhone"_s)) {
             m_followPointer = false;
@@ -188,24 +140,21 @@ void MirrorWindow::start()
             m_hintTimer.start(8000);
         }
     }
-    const QDBusReply<bool> screenOff = m_plugin.call(u"screenOffDefault"_s, appMode() ? u"app"_s : u"screen"_s);
-    m_screenOff = screenOff.isValid() && screenOff.value();
+    m_screenOff = m_plugin.screenOffDefault(appMode() ? u"app"_s : u"screen"_s).value();
     if (!m_options.attachSession.isEmpty()) {
         m_sessionId = std::exchange(m_options.attachSession, {});
         m_sentDisplaySize = {};
     } else {
         m_sentDisplaySize = appMode() ? displaySize() : QSize();
-        const QDBusReply<QString> id = m_plugin.call(u"startSession"_s,
-                                                    appMode() ? u"app"_s : u"screen"_s,
-                                                    m_options.packageName,
-                                                    QVariantMap{{u"width"_s, m_sentDisplaySize.width()},
-                                                                {u"height"_s, m_sentDisplaySize.height()},
-                                                                {u"codec"_s, VideoDecoder::preferredCodec()}});
-        if (!id.isValid() || id.value().isEmpty()) {
+        m_sessionId = m_plugin
+                          .startSession(appMode() ? u"app"_s : u"screen"_s,
+                                        m_options.packageName,
+                                        {{u"width"_s, m_sentDisplaySize.width()}, {u"height"_s, m_sentDisplaySize.height()}, {u"codec"_s, VideoDecoder::preferredCodec()}})
+                          .value();
+        if (m_sessionId.isEmpty()) {
             endSession(i18n("Could not start mirroring. Is the phone connected, with screen mirroring enabled?"));
             return;
         }
-        m_sessionId = id.value();
     }
     setMessage(i18n("Starting on your phone…"));
     m_socket.connectToServer(u"kdeconnect-mirror-"_s + m_sessionId);
@@ -213,9 +162,10 @@ void MirrorWindow::start()
 
 void MirrorWindow::stopSession()
 {
+    const QString id = std::exchange(m_sessionId, {}); // before the abort: its disconnected() must stay silent
     m_socket.abort();
-    if (!m_sessionId.isEmpty()) {
-        m_plugin.call(QDBus::NoBlock, u"stopSession"_s, std::exchange(m_sessionId, {}));
+    if (!id.isEmpty()) {
+        m_plugin.stopSession(id);
     }
 }
 
@@ -253,7 +203,7 @@ void MirrorWindow::onStatus(const QString &sessionId, const QString &state, cons
 void MirrorWindow::returnToPhone()
 {
     if (!m_sessionId.isEmpty()) {
-        m_plugin.call(QDBus::NoBlock, u"returnToPhone"_s, std::exchange(m_sessionId, {}));
+        m_plugin.returnToPhone(std::exchange(m_sessionId, {}));
     }
     close();
 }
@@ -265,7 +215,7 @@ void MirrorWindow::returnToPhone()
 void MirrorWindow::moveEvent(QMoveEvent *event)
 {
     QWidget::moveEvent(event);
-    if (!appMode() || !m_phoneEdge || !isVisible() || QGuiApplication::platformName().startsWith("wayland"_L1)) {
+    if (!appMode() || !m_phoneEdge || !isVisible() || KWinScript::isWayland()) {
         return;
     }
     m_dragTimer.start();
@@ -275,15 +225,11 @@ void MirrorWindow::moveEvent(QMoveEvent *event)
         return;
     }
     const QRect r = screen->geometry();
-    const int distance = m_phoneEdge == Qt::LeftEdge ? pointer.x() - r.left()
-        : m_phoneEdge == Qt::RightEdge               ? r.right() - pointer.x()
-        : m_phoneEdge == Qt::TopEdge                 ? pointer.y() - r.top()
-                                                     : r.bottom() - pointer.y();
-    const QPoint outside = m_phoneEdge == Qt::LeftEdge ? QPoint(r.left() - 1, pointer.y())
-        : m_phoneEdge == Qt::RightEdge                 ? QPoint(r.right() + 1, pointer.y())
-        : m_phoneEdge == Qt::TopEdge                   ? QPoint(pointer.x(), r.top() - 1)
-                                                       : QPoint(pointer.x(), r.bottom() + 1);
-    if (QGuiApplication::screenAt(outside)) {
+    // How far the pointer is from the phone's edge of its screen, and the point just past that edge
+    const QPoint step = m_phoneEdge == Qt::LeftEdge ? QPoint(-1, 0) : m_phoneEdge == Qt::RightEdge ? QPoint(1, 0) : m_phoneEdge == Qt::TopEdge ? QPoint(0, -1) : QPoint(0, 1);
+    const QPoint edge = QPoint(step.x() < 0 ? r.left() : step.x() > 0 ? r.right() : pointer.x(), step.y() < 0 ? r.top() : step.y() > 0 ? r.bottom() : pointer.y());
+    const int distance = QPoint::dotProduct(edge - pointer, step);
+    if (QGuiApplication::screenAt(edge + step)) {
         lockSize(false);
         return;
     }
@@ -303,15 +249,8 @@ void MirrorWindow::lockSize(bool lock)
         return;
     }
     m_sizeLocked = lock;
-    if (lock) {
-        m_unlockedMinimum = minimumSize();
-        m_unlockedMaximum = maximumSize();
-        setMinimumSize(size());
-        setMaximumSize(size());
-    } else {
-        setMinimumSize(m_unlockedMinimum);
-        setMaximumSize(m_unlockedMaximum);
-    }
+    setMinimumSize(lock ? size() : kMinimumSize);
+    setMaximumSize(lock ? size() : QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX));
 }
 
 void MirrorWindow::readVideo()
@@ -323,8 +262,8 @@ void MirrorWindow::readVideo()
             break;
         case Scrcpy::VideoEvent::CodecId:
             if (!m_decoder.open(event.codec)) {
-                setMessage(i18n("This computer cannot decode the phone's video."));
-                m_socket.abort();
+                stopSession();
+                endSession(i18n("This computer cannot decode the phone's video."));
             }
             break;
         case Scrcpy::VideoEvent::Size:
@@ -341,8 +280,9 @@ void MirrorWindow::readVideo()
         }
     }
     if (!m_parser.error().isEmpty()) {
-        setMessage(m_parser.error());
-        m_socket.abort();
+        const QString error = m_parser.error();
+        stopSession();
+        endSession(error);
     }
 }
 
@@ -386,7 +326,7 @@ void MirrorWindow::paintEvent(QPaintEvent *)
     if (std::exchange(m_followPointer, false)) {
         // Mapped now. Wayland refuses the move unless the window was pressed: nothing happens there.
         QMetaObject::invokeMethod(this, [this] {
-            if (!QGuiApplication::platformName().startsWith("wayland"_L1)) {
+            if (!KWinScript::isWayland()) {
                 const QPoint pointer = QCursor::pos();
                 move(pointer.x() - width() / 2, pointer.y() - 12);
             }
@@ -585,241 +525,32 @@ void MirrorWindow::dragEnterEvent(QDragEnterEvent *event)
     const QMimeData *mime = event->mimeData();
     if (mime->hasUrls() || mime->hasImage() || mime->hasText()) {
         event->acceptProposedAction();
-        beginDrag(mime, event->position());
+        m_drag->enter(mime, event->position(), m_sessionId, !m_sessionId.isEmpty() && !m_frameSize.isEmpty());
     }
 }
 
 void MirrorWindow::dragMoveEvent(QDragMoveEvent *event)
 {
     event->acceptProposedAction();
-    m_dragPos = event->position();
-    if (m_drag == Drag::Active) {
-        sendTouch(Scrcpy::Android::ActionMove, m_dragPos);
-    }
+    m_drag->move(event->position());
 }
 
 void MirrorWindow::dragLeaveEvent(QDragLeaveEvent *event)
 {
     QWidget::dragLeaveEvent(event);
-    abortDrag();
+    m_drag->leave();
 }
 
 void MirrorWindow::dropEvent(QDropEvent *event)
 {
     event->acceptProposedAction();
-    m_dragPos = event->position();
-    if (m_drag == Drag::Active) {
-        finishDrop();
-    } else if (m_drag == Drag::Preparing) {
-        m_dropPending = true; // the phone's "ready" completes it
-    } else {
-        shareDropped(); // the phone cannot take it into an app
-    }
-}
-
-void MirrorWindow::beginDrag(const QMimeData *mime, QPointF position)
-{
-    resetDrag();
-    m_dragPos = position;
-    m_dragFiles.clear();
-    for (const QUrl &url : mime->urls()) {
-        if (url.isLocalFile()) {
-            m_dragFiles << url.toLocalFile();
-        }
-    }
-    if (m_sessionId.isEmpty() || m_frameSize.isEmpty()) {
-        return;
-    }
-    if (!m_dragFiles.isEmpty()) {
-        const QString &file = m_dragFiles.first(); // the first of several
-        startDragTransfer(u"file"_s, file, QMimeDatabase().mimeTypeForFile(file).name(), QFileInfo(file).size());
-    } else if (mime->hasImage()) {
-        const QImage image = qvariant_cast<QImage>(mime->imageData());
-        const QString path = dragTempFile(u"png"_s);
-        if (image.isNull() || !image.save(path, "PNG")) {
-            return;
-        }
-        m_dragFiles << path;
-        startDragTransfer(u"file"_s, path, u"image/png"_s, QFileInfo(path).size());
-    } else if (const QUrl image = pageImageUrl(mime); image.isValid()) {
-        fetchDraggedImage(image, mime->hasText() ? mime->text() : QString());
-    } else if (mime->hasText()) {
-        startDragTransfer(u"text"_s, mime->text(), {}, 0);
-    }
-}
-
-// Hands the payload to the phone through the daemon: false when it cannot be sent
-bool MirrorWindow::startDragTransfer(const QString &kind, const QString &data, const QString &type, qint64 size)
-{
-    const QDBusReply<bool> sent = m_plugin.call(u"beginDrag"_s, m_sessionId, kind, data, type);
-    if (!sent.isValid() || !sent.value()) {
-        return false;
-    }
-    m_drag = Drag::Preparing;
-    m_dropTimer.start(int(qMin<qint64>(5000 + size / kDragTransferPerMs, 90000)));
-    return true;
-}
-
-// An image dragged out of a web page arrives as its address, not as a picture: fetch it, and drag the file. Where that fails
-// (an image only the page may load), the address is dragged as the text it is.
-void MirrorWindow::fetchDraggedImage(const QUrl &url, const QString &fallbackText)
-{
-    QNetworkRequest request(url);
-    request.setTransferTimeout(10000);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    request.setHeader(QNetworkRequest::UserAgentHeader, u"Mozilla/5.0 (X11; Linux x86_64)"_s);
-    QNetworkReply *reply = m_net.get(request);
-    m_fetch = reply;
-    m_drag = Drag::Preparing;
-    m_dropTimer.start(15000);
-    connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 received) {
-        if (received > DragLimits::MaxFileBytes) {
-            reply->abort();
-        }
-    });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, fallbackText, serial = m_dragSerial] {
-        reply->deleteLater();
-        if (serial != m_dragSerial) {
-            return; // that drag is over
-        }
-        const QByteArray data = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
-        const QMimeType type = QMimeDatabase().mimeTypeForData(data);
-        bool started = false;
-        if (!data.isEmpty() && data.size() <= DragLimits::MaxFileBytes && type.name().startsWith("image/"_L1)) {
-            const QString path = dragTempFile(type.preferredSuffix().isEmpty() ? u"img"_s : type.preferredSuffix());
-            QFile file(path);
-            if (file.open(QIODevice::WriteOnly) && file.write(data) == data.size()) {
-                file.close();
-                m_dragFiles = QStringList{path};
-                started = startDragTransfer(u"file"_s, path, type.name(), data.size());
-            }
-        }
-        if (!started && !fallbackText.isEmpty()) {
-            m_dragFiles.clear(); // the image's path is not what is dragged then
-            started = startDragTransfer(u"text"_s, fallbackText, {}, 0);
-        }
-        if (!started) {
-            giveUpDrag();
-        }
-    });
-}
-
-void MirrorWindow::abortDrag()
-{
-    if (m_drag == Drag::Dropped) {
-        return; // released: the result is on its way
-    }
-    const bool active = m_drag == Drag::Active;
-    if (m_drag != Drag::None) {
-        m_plugin.call(QDBus::NoBlock, u"cancelDrag"_s, m_sessionId);
-    }
-    if (active) {
-        // The phone cancels its drag first; the release then ends the touch, which would otherwise stay pressed
-        QTimer::singleShot(250, this, [this, position = m_dragPos] {
-            sendTouch(Scrcpy::Android::ActionUp, position);
-        });
-    }
-    resetDrag();
-}
-
-void MirrorWindow::finishDrop()
-{
-    m_drag = Drag::Dropped;
-    const QPointF position = m_dragPos;
-    const int remaining = int(kDragDwellMs - m_dragClock.elapsed());
-    auto release = [this, position] {
-        if (m_drag == Drag::Dropped) {
-            sendTouch(Scrcpy::Android::ActionMove, position);
-            sendTouch(Scrcpy::Android::ActionUp, position);
-            m_dropTimer.start(kDropResultMs);
-        }
-    };
-    if (remaining <= 0) {
-        release();
-        return;
-    }
-    // Keep the drag moving meanwhile, a pixel or two, so that the app under it gets its drag events
-    m_dropTimer.start(remaining + kDropResultMs);
-    for (int t = 0, i = 0; t < remaining; t += kDragMoveIntervalMs, ++i) {
-        QTimer::singleShot(t, this, [this, position, i] {
-            if (m_drag == Drag::Dropped) {
-                sendTouch(Scrcpy::Android::ActionMove, position + QPointF(i % 2 ? 2 : 0, 0));
-            }
-        });
-    }
-    QTimer::singleShot(remaining, this, release);
-}
-
-void MirrorWindow::resetDrag()
-{
-    ++m_dragSerial;
-    if (m_fetch) {
-        m_fetch->abort();
-    }
-    m_dropTimer.stop();
-    m_drag = Drag::None;
-    m_dropPending = false;
-}
-
-// The phone cannot take what is dragged. If it was released already, that is when it is told
-void MirrorWindow::giveUpDrag()
-{
-    const bool released = m_dropPending;
-    resetDrag();
-    if (released) {
-        shareDropped();
-    }
-}
-
-// What was released on a window that cannot hand it to an app: files reach the phone as received files, text is lost
-void MirrorWindow::shareDropped()
-{
-    if (m_dragFiles.isEmpty()) {
-        flash(i18n("The phone cannot take this here."));
-    } else {
-        shareFiles(m_dragFiles);
-    }
+    m_drag->drop(event->position());
 }
 
 void MirrorWindow::onDragState(const QString &sessionId, const QString &state, bool accepted)
 {
-    if (sessionId != m_sessionId) {
-        return;
-    }
-    if (state == "ready"_L1 && m_drag == Drag::Preparing) {
-        m_drag = Drag::Active;
-        m_dropTimer.stop();
-        sendTouch(Scrcpy::Android::ActionDown, m_dragPos); // lands on the phone's transparent window, which starts the drag
-        m_dragClock.start();
-        if (m_dropPending) {
-            m_dropPending = false;
-            finishDrop();
-        }
-    } else if (state == "failed"_L1 && m_drag == Drag::Preparing) {
-        giveUpDrag();
-    } else if (state == "ended"_L1 && m_drag == Drag::Dropped) {
-        const bool text = m_dragFiles.isEmpty();
-        resetDrag();
-        if (accepted) {
-            flash(i18n("Dropped on the phone."), 2000);
-        } else if (text) {
-            flash(i18n("Nothing on the phone took the text."));
-        } else {
-            shareFiles(m_dragFiles);
-            flash(i18n("Nothing on the phone took the drop: sent to the phone as a file instead."));
-        }
-    }
-}
-
-void MirrorWindow::shareFiles(const QStringList &paths)
-{
-    QStringList urls;
-    for (const QString &path : paths) {
-        urls << QUrl::fromLocalFile(path).toString();
-    }
-    QDBusInterface share(kService, u"/modules/kdeconnect/devices/%1/share"_s.arg(m_options.deviceId), u"org.kde.kdeconnect.device.share"_s);
-    if (!urls.isEmpty() && share.isValid()) {
-        share.call(QDBus::NoBlock, u"shareUrls"_s, urls);
+    if (sessionId == m_sessionId) {
+        m_drag->onState(state, accepted);
     }
 }
 

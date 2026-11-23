@@ -6,10 +6,11 @@
 
 #pragma once
 
-#include <QDBusInterface>
 #include <QDialog>
 #include <QHash>
 #include <QJsonObject>
+
+#include "dbusinterfaces.h"
 
 class QCheckBox;
 class QLabel;
@@ -26,11 +27,9 @@ public:
     QString package() const;
     QString label() const;
 
-private Q_SLOTS:
+private:
     void onApps(const QString &json);
     void onIcons(const QString &json);
-
-private:
     void filter();
     void populate();
     void save() const;
@@ -39,7 +38,7 @@ private:
     QCheckBox *m_showSystem;
     QListWidget *m_list;
     QLabel *m_status;
-    QDBusInterface m_plugin;
+    ScreenMirrorDeviceDbusInterface m_plugin;
     QString m_cachePath;
     QJsonObject m_apps;
     QHash<QString, QListWidgetItem *> m_items;

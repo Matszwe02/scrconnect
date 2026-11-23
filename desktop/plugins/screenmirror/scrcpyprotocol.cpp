@@ -18,6 +18,7 @@ namespace
 {
 constexpr qsizetype kDeviceNameLength = 64;
 constexpr quint32 kMaxFrameSize = 32 * 1024 * 1024;
+constexpr qsizetype kMaxClipboard = 256 * 1024 - 14; // scrcpy's limit for a control message (256 KiB), less the header
 
 quint32 u32(const QByteArray &b, qsizetype at)
 {
@@ -32,6 +33,17 @@ struct Position {
 QDataStream &operator<<(QDataStream &out, const Position &p)
 {
     return out << qint32(p.point.x()) << qint32(p.point.y()) << quint16(p.frame.width()) << quint16(p.frame.height());
+}
+
+// At most [limit] bytes of the text as UTF-8, without a broken character at the end
+QByteArray clipped(const QString &text, qsizetype limit)
+{
+    const QByteArray utf8 = text.toUtf8();
+    qsizetype length = std::min(utf8.size(), limit);
+    while (length > 0 && length < utf8.size() && (quint8(utf8[length]) & 0xC0) == 0x80) {
+        --length;
+    }
+    return utf8.left(length);
 }
 
 struct Utf8 { // a length, then the bytes
@@ -82,7 +94,7 @@ QList<VideoEvent> VideoParser::push(const QByteArray &data)
                 break;
             }
             const QByteArray name = m_buffer.mid(pos, kDeviceNameLength);
-            add(VideoEvent::DeviceName).name = QString::fromUtf8(name.left(name.indexOf('\0')));
+            add(VideoEvent::DeviceName).name = QString::fromUtf8(name.constData(), qstrnlen(name.constData(), name.size())); // 64 bytes, without a terminator when full
             pos += kDeviceNameLength;
             m_state = CodecHeader;
         } else if (m_state == CodecHeader) {
@@ -137,12 +149,7 @@ QByteArray injectKeycode(quint8 action, int keycode, int metaState)
 
 QByteArray injectText(const QString &text)
 {
-    QByteArray utf8 = text.toUtf8();
-    qsizetype length = std::min<qsizetype>(utf8.size(), 300);
-    while (length > 0 && length < utf8.size() && (quint8(utf8[length]) & 0xC0) == 0x80) {
-        --length;
-    }
-    return message(1, Utf8{utf8.left(length)});
+    return message(1, Utf8{clipped(text, 300)});
 }
 
 QByteArray injectTouch(quint8 action, QPoint position, QSize frameSize)
@@ -177,7 +184,7 @@ QByteArray collapsePanels()
 
 QByteArray pasteText(const QString &text)
 {
-    return message(9, quint64(0), quint8(true), Utf8{text.toUtf8()}); // sequence 0: no acknowledgement
+    return message(9, quint64(0), quint8(true), Utf8{clipped(text, kMaxClipboard)}); // sequence 0: no acknowledgement
 }
 
 QByteArray setScreenPower(bool on)

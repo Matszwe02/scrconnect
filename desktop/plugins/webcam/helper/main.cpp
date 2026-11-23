@@ -304,7 +304,8 @@ private:
         if (!m_parser.error().isEmpty()) {
             m_socket.abort();
         } else if (decoded) { // m_picture stays: the decoder reuses its buffer
-            QImage picture = m_picture.transformed(QTransform().rotate(m_spec.value("rotation"_L1).toInt()));
+            const int rotation = m_spec.value("rotation"_L1).toInt();
+            QImage picture = rotation ? m_picture.transformed(QTransform().rotate(rotation)) : m_picture;
             if (m_spec.value("mirror"_L1).toBool()) {
                 picture = std::move(picture).mirrored(true, false);
             }

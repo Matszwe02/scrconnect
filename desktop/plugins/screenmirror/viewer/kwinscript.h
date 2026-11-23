@@ -16,6 +16,7 @@
 class KWinScript
 {
 public:
+    static bool isWayland();
     static bool isAvailable();
 
     bool load(bool followPointer, int phoneEdge, const QString &callbackPath, const QString &callbackInterface, const QString &callbackMethod);

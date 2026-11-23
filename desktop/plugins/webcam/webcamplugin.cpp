@@ -38,7 +38,7 @@ WebcamPlugin::WebcamPlugin(QObject *parent, const QVariantList &args)
     : KdeConnectPlugin(parent, args)
 {
     connect(config(), &KdeConnectPluginConfig::configChanged, this, [this] {
-        m_streams.isEmpty() ? startHelper() : void(m_restartPending = true);
+        restartHelper();
     });
     NetworkPacket np(PACKET_TYPE_WEBCAM_CAMERAS_REQUEST);
     sendPacket(np);
@@ -72,10 +72,13 @@ bool WebcamPlugin::virtualCamerasReady() const
 
 void WebcamPlugin::setupVirtualCameras()
 {
+    if (findChild<QProcess *>(u"setup"_s)) {
+        return; // the password dialog of the last call is still open
+    }
     auto *setup = new QProcess(this);
-    connect(setup, &QProcess::finished, this, [this, setup](int code, QProcess::ExitStatus status) {
+    setup->setObjectName(u"setup"_s);
+    auto done = [this, setup](bool ok) {
         setup->deleteLater();
-        const bool ok = status == QProcess::NormalExit && code == 0;
         const QString flatpak = u"flatpak run --command=/app/run.sh %1 kdeconnect-webcam --setup-script | sudo sh"_s.arg(qEnvironmentVariable("FLATPAK_ID"));
         const QString failure = i18n(
             "The virtual cameras could not be set up. They need the v4l2loopback kernel module (package v4l2loopback-dkms, v4l2loopback or "
@@ -89,6 +92,14 @@ void WebcamPlugin::setupVirtualCameras()
                                                    u"camera-web"_s);
         Q_EMIT virtualCamerasChanged();
         startHelper();
+    };
+    connect(setup, &QProcess::finished, this, [done](int code, QProcess::ExitStatus status) {
+        done(status == QProcess::NormalExit && code == 0);
+    });
+    connect(setup, &QProcess::errorOccurred, this, [done](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            done(false); // finished() does not come then
+        }
     });
     stopHelper();
     setup->start(StreamRelay::clientProgram(u"kdeconnect-webcam"_s), {u"--setup"_s});
@@ -103,6 +114,16 @@ void WebcamPlugin::stopHelper()
             m_helper->kill();
         }
         delete std::exchange(m_helper, nullptr);
+    }
+}
+
+// The helper owns the virtual cameras: while an app uses them, the restart waits for the last stream to end
+void WebcamPlugin::restartHelper()
+{
+    if (m_streams.isEmpty()) {
+        startHelper();
+    } else {
+        m_restartPending = true;
     }
 }
 
@@ -208,7 +229,7 @@ void WebcamPlugin::receivePacket(const NetworkPacket &np)
     if (np.type() == PACKET_TYPE_WEBCAM_CAMERAS) {
         m_cameras = QJsonArray::fromVariantList(np.get<QVariantList>(u"cameras"_s));
         m_crashes = 0;
-        startHelper();
+        restartHelper();
     } else if (np.type() == PACKET_TYPE_WEBCAM_STATUS) {
         const QString state = np.get<QString>(u"state"_s);
         const QString message = np.get<QString>(u"message"_s);

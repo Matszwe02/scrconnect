@@ -94,9 +94,14 @@ workspace.windowAdded.connect(watch);
 )";
 }
 
+bool KWinScript::isWayland()
+{
+    return QGuiApplication::platformName().startsWith("wayland"_L1);
+}
+
 bool KWinScript::isAvailable()
 {
-    return QGuiApplication::platformName().startsWith("wayland"_L1) && QDBusConnection::sessionBus().interface()->isServiceRegistered(kKWin);
+    return isWayland() && QDBusConnection::sessionBus().interface()->isServiceRegistered(kKWin);
 }
 
 bool KWinScript::load(bool followPointer, int phoneEdge, const QString &callbackPath, const QString &callbackInterface, const QString &callbackMethod)

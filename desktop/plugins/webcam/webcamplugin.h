@@ -45,6 +45,7 @@ Q_SIGNALS:
 
 private:
     void startHelper();
+    void restartHelper();
     void stopHelper();
     void destroyStream(const QString &id, bool notifyPhone);
 

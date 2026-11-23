@@ -185,7 +185,7 @@ class LanLink(
             server.setSoTimeout(10 * 1000)
 
             payloadSocket = server.accept()
-            if (np.type.startsWith("kdeconnect.mirror.")) limitStall(payloadSocket)
+            if (np.type.startsWith("kdeconnect.mirror.") || np.type.startsWith("kdeconnect.webcam.")) limitStall(payloadSocket)
 
             // Convert to SSL if needed
             payloadSocket = convertToSslSocket(context, payloadSocket, deviceId,

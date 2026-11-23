@@ -36,7 +36,7 @@ object ScrcpyControl {
     private const val TYPE_RESIZE_DISPLAY = 21
 
     private const val POINTER_ID_MOUSE = -1L
-    private const val MAX_MESSAGE = 1 shl 20
+    const val MAX_MESSAGE = 1 shl 20
 
     private val INPUT_TYPES = setOf(TYPE_KEYCODE, TYPE_TEXT, TYPE_TOUCH, TYPE_SCROLL, TYPE_UHID_INPUT)
 
@@ -105,10 +105,12 @@ object ScrcpyControl {
         writeInt(buttons)
     }
 
+    private fun scrollAmount(notches: Float) = (notches / 16f).coerceIn(-1f, 1f).times(0x7fff).toInt()
+
     fun scroll(x: Int, y: Int, width: Int, height: Int, h: Float, v: Float, buttons: Int) = build(TYPE_SCROLL) {
         position(x, y, width, height)
-        writeShort((h / 16f).coerceIn(-1f, 1f).times(0x7fff).toInt())
-        writeShort((v / 16f).coerceIn(-1f, 1f).times(0x7fff).toInt())
+        writeShort(scrollAmount(h))
+        writeShort(scrollAmount(v))
         writeInt(buttons)
     }
 
@@ -182,8 +184,8 @@ fun readClipboardMessages(input: InputStream, onClipboard: (String) -> Unit) {
             -1 -> return
             0 -> {
                 val length = data.readInt()
-                if (length !in 0..(1 shl 20)) throw IOException("Corrupt device message")
-                onClipboard(String(ByteArray(length).also { data.readFully(it) }))
+                if (length !in 0..ScrcpyControl.MAX_MESSAGE) throw IOException("Corrupt device message")
+                onClipboard(String(ByteArray(length).also { data.readFully(it) }, Charsets.UTF_8))
             }
             1 -> data.readLong()
             2 -> {

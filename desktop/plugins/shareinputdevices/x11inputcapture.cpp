@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -37,17 +38,22 @@ auto reply(T *r)
     return std::unique_ptr<T, decltype(&free)>(r, &free);
 }
 
+/** The x (left, right) or y (top, bottom) of a monitor's edge; for right and bottom, the first pixel outside the monitor. */
+int edgeLine(const QRect &monitor, Qt::Edge edge)
+{
+    return edge == Qt::LeftEdge ? monitor.left() : edge == Qt::RightEdge ? monitor.right() + 1 : edge == Qt::TopEdge ? monitor.top() : monitor.bottom() + 1;
+}
+
 /** The ranges of a monitor's edge that do not touch another monitor, as [from, to) along the edge. */
 QList<std::pair<int, int>> freeSegments(const QRect &monitor, Qt::Edge edge, const QList<QRect> &monitors)
 {
     const bool vertical = edge == Qt::LeftEdge || edge == Qt::RightEdge;
-    const QRect outside = edge == Qt::LeftEdge ? QRect(monitor.left() - 1, monitor.top(), 1, monitor.height())
-        : edge == Qt::RightEdge                ? QRect(monitor.right() + 1, monitor.top(), 1, monitor.height())
-        : edge == Qt::TopEdge                  ? QRect(monitor.left(), monitor.top() - 1, monitor.width(), 1)
-                                               : QRect(monitor.left(), monitor.bottom() + 1, monitor.width(), 1);
+    const int fixed = edgeLine(monitor, edge);
+    const int outside = edge == Qt::LeftEdge || edge == Qt::TopEdge ? fixed - 1 : fixed; // the pixels next to the edge
+    const QRect strip = vertical ? QRect(outside, monitor.top(), 1, monitor.height()) : QRect(monitor.left(), outside, monitor.width(), 1);
     QList<std::pair<int, int>> blocked;
     for (const QRect &other : monitors) {
-        if (const QRect touch = other.intersected(outside); !touch.isEmpty()) {
+        if (const QRect touch = other.intersected(strip); !touch.isEmpty()) {
             blocked.append(vertical ? std::pair(touch.top(), touch.bottom() + 1) : std::pair(touch.left(), touch.right() + 1));
         }
     }
@@ -73,17 +79,9 @@ struct EventMask {
 };
 }
 
-bool X11InputCapture::isUsable()
+bool X11InputCapture::isSession()
 {
-    if (qEnvironmentVariable("XDG_SESSION_TYPE") == "wayland"_L1 || qEnvironmentVariableIsSet("WAYLAND_DISPLAY") || qEnvironmentVariableIsEmpty("DISPLAY")) {
-        return false;
-    }
-    xcb_connection_t *c = xcb_connect(nullptr, nullptr);
-    const auto fixes = reply(xcb_xfixes_query_version_reply(c, xcb_xfixes_query_version(c, 5, 0), nullptr));
-    const auto xi = reply(xcb_input_xi_query_version_reply(c, xcb_input_xi_query_version(c, 2, 3), nullptr));
-    const bool usable = fixes && xi && fixes->major_version >= 5 && (xi->major_version > 2 || (xi->major_version == 2 && xi->minor_version >= 3));
-    xcb_disconnect(c);
-    return usable;
+    return qEnvironmentVariable("XDG_SESSION_TYPE") != "wayland"_L1 && !qEnvironmentVariableIsSet("WAYLAND_DISPLAY") && !qEnvironmentVariableIsEmpty("DISPLAY");
 }
 
 X11InputCapture::X11InputCapture(QObject *parent)
@@ -99,11 +97,16 @@ X11InputCapture::X11InputCapture(QObject *parent)
         xcb_screen_next(&it);
     }
     m_root = it.data->root;
+    // The versions this code speaks must be announced before using the extensions; a server without them is not usable
+    const auto xi = reply(xcb_input_xi_query_version_reply(m_connection, xcb_input_xi_query_version(m_connection, 2, 3), nullptr));
+    const auto fixes = reply(xcb_xfixes_query_version_reply(m_connection, xcb_xfixes_query_version(m_connection, 5, 0), nullptr));
+    if (!xi || !fixes || fixes->major_version < 5 || xi->major_version < 2 || (xi->major_version == 2 && xi->minor_version < 3)) {
+        return;
+    }
     m_xiOpcode = xcb_get_extension_data(m_connection, &xcb_input_id)->major_opcode;
-    m_randrEvent = xcb_get_extension_data(m_connection, &xcb_randr_id)->first_event;
-    // The versions this code speaks must be announced before using the extensions
-    free(xcb_input_xi_query_version_reply(m_connection, xcb_input_xi_query_version(m_connection, 2, 3), nullptr));
-    free(xcb_xfixes_query_version_reply(m_connection, xcb_xfixes_query_version(m_connection, 5, 0), nullptr));
+    if (const auto *randr = xcb_get_extension_data(m_connection, &xcb_randr_id)) {
+        m_randrEvent = randr->first_event;
+    }
     free(xcb_randr_query_version_reply(m_connection, xcb_randr_query_version(m_connection, 1, 5), nullptr));
     xcb_randr_select_input(m_connection, m_root, XCB_RANDR_NOTIFY_MASK_SCREEN_CHANGE);
 
@@ -152,7 +155,11 @@ void X11InputCapture::setBarrierEdge(Qt::Edge edge)
 
 void X11InputCapture::rebuildBarriers()
 {
-    if (!m_notifier || m_active) {
+    if (!m_notifier) {
+        return;
+    }
+    if (m_active) {
+        m_stale = true; // the barriers are in use: deactivate() rebuilds them
         return;
     }
     for (const Barrier &barrier : std::as_const(m_barriers)) {
@@ -172,10 +179,7 @@ void X11InputCapture::rebuildBarriers()
                                                     : XCB_XFIXES_BARRIER_DIRECTIONS_NEGATIVE_Y;
     for (const QRect &monitor : std::as_const(monitors)) {
         const bool vertical = m_edge == Qt::LeftEdge || m_edge == Qt::RightEdge;
-        const int fixed = m_edge == Qt::LeftEdge ? monitor.left()
-            : m_edge == Qt::RightEdge            ? monitor.right() + 1
-            : m_edge == Qt::TopEdge              ? monitor.top()
-                                                 : monitor.bottom() + 1;
+        const int fixed = edgeLine(monitor, m_edge);
         for (const auto &[from, to] : freeSegments(monitor, m_edge, monitors)) {
             const QLine line = vertical ? QLine(fixed, from, fixed, to) : QLine(from, fixed, to, fixed);
             const uint32_t id = xcb_generate_id(m_connection);
@@ -302,6 +306,9 @@ void X11InputCapture::deactivate()
     xcb_unmap_window(m_connection, m_grabWindow);
     xcb_flush(m_connection);
     m_lastRelease.start();
+    if (std::exchange(m_stale, false)) {
+        rebuildBarriers();
+    }
 }
 
 void X11InputCapture::release(const QPointF &position)
@@ -312,12 +319,9 @@ void X11InputCapture::release(const QPointF &position)
     deactivate();
     // Just inside the monitor, so that the pointer does not hit the barrier again at once
     const QRect m = m_crossed.monitor;
-    QPointF p(std::clamp<double>(position.x(), m.left(), m.right()), std::clamp<double>(position.y(), m.top(), m.bottom()));
-    if (m_edge == Qt::LeftEdge || m_edge == Qt::RightEdge) {
-        p.setX(m_edge == Qt::LeftEdge ? m.left() + 2 : m.right() - 2);
-    } else {
-        p.setY(m_edge == Qt::TopEdge ? m.top() + 2 : m.bottom() - 2);
-    }
+    const bool vertical = m_edge == Qt::LeftEdge || m_edge == Qt::RightEdge;
+    const int inside = m_edge == Qt::LeftEdge || m_edge == Qt::TopEdge ? edgeLine(m, m_edge) + 2 : edgeLine(m, m_edge) - 3;
+    const QPointF p = vertical ? QPointF(inside, std::clamp<double>(position.y(), m.top(), m.bottom())) : QPointF(std::clamp<double>(position.x(), m.left(), m.right()), inside);
     xcb_warp_pointer(m_connection, XCB_NONE, m_root, 0, 0, 0, 0, int16_t(p.x()), int16_t(p.y()));
     xcb_flush(m_connection);
 }

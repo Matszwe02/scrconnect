@@ -38,8 +38,8 @@ import org.kde.kdeconnect.NetworkPacket
 import org.kde.kdeconnect.helpers.AppsHelper.appNameLookup
 import org.kde.kdeconnect.plugins.Plugin
 import org.kde.kdeconnect.plugins.PluginFactory.LoadablePlugin
-import org.kde.kdeconnect.scrcpy.AdbGrant
 import org.kde.kdeconnect.plugins.screenmirror.ScreenMirrorPlugin
+import org.kde.kdeconnect.scrcpy.AdbGrant
 import org.kde.kdeconnect.ui.PluginSettingsFragment
 import org.kde.kdeconnect.ui.StartActivityAlertDialogFragment
 import org.kde.kdeconnect_tp.R
@@ -577,9 +577,7 @@ class NotificationsPlugin : Plugin(), NotificationReceiver.NotificationListener 
             return extras.getCharSequence(key)?.toString()
         }
 
-        fun notificationKey(statusBarNotification: StatusBarNotification): String = getNotificationKeyCompat(statusBarNotification)
-
-        private fun getNotificationKeyCompat(statusBarNotification: StatusBarNotification): String {
+        fun getNotificationKeyCompat(statusBarNotification: StatusBarNotification): String {
             // first check if it's one of our remoteIds
             val tag = statusBarNotification.tag
             return if (tag != null && tag.startsWith("kdeconnectId:")) {

@@ -126,7 +126,7 @@ class WebcamPlugin : ScrcpyPlugin() {
     private fun start(id: String, np: NetworkPacket) {
         val camera = np.getString("cameraId", "")
         if (id.isEmpty() || id !in pending) return
-        if (camera !in cameras.cameraIdList) return status(id, STATE_ERROR, "camera $camera: not on this phone")
+        if (camera !in cameras.cameraIdList) return status(id, STATE_ERROR, context.getString(R.string.webcam_camera_missing, camera))
         if (!SelfAdb.isSetUp(context)) return status(id, STATE_NEEDS_SETUP)
         val (width, height) = np.getInt("width", 0).coerceIn(0, 8192) to np.getInt("height", 0).coerceIn(0, 8192)
         val size = "camera_size=${width}x$height".takeIf { width > 0 && height > 0 }
@@ -197,7 +197,7 @@ class WebcamPlugin : ScrcpyPlugin() {
             Log.w(TAG, "Camera $candidate did not stream:\n$log")
             if (working(camera) == candidate to withSize) setWorking(camera, null)
             val said = log.lines().filter { it.startsWith("[server] ERROR") || it.startsWith("[server] WARN") }.take(2)
-            error = error ?: ("camera $candidate: " + said.joinToString(" | ") { it.removePrefix("[server] ") }.ifEmpty { "no picture" })
+            error = error ?: ("camera $candidate: " + said.joinToString(" | ") { it.removePrefix("[server] ") }.ifEmpty { context.getString(R.string.webcam_no_picture) })
             if ("Camera disconnected" in log) dropped += candidate
             // After such a drop the S22 takes all its cameras away for about 3 s
             val retry = "not found" in log && retries++ < 4

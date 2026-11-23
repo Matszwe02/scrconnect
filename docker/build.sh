@@ -8,6 +8,7 @@
 #   desktop   compile the desktop app, make the bundle scrconnect-linux-unpacked/ and the tarball
 #   appimage  the AppImage   (builds the desktop first if scrconnect-linux-unpacked/ is missing)
 #   flatpak   the Flatpak    (likewise; runs a privileged container, as flatpak-builder needs one)
+#   desktop_tests  build and run the desktop tests of the mirroring plugins (not part of the default set)
 #   apk       the Android APK, debug-signed unless signing variables are set (see docker/scripts/apk.sh)
 #
 # Environment: VERSION (default dev-<commit>) names the files; KEYSTORE_FILE (relative to the repository root),
@@ -39,11 +40,13 @@ flatpak() {
   docker run --rm --privileged -e VERSION -e OWNER="$(id -u):$(id -g)" -v "$ROOT:/src" -w /src "$FLATPAK_IMAGE" \
     sh docker/scripts/flatpak.sh
 }
+desktop_tests() { image desktop; run scrconnect-desktop-build sh docker/scripts/desktop-tests.sh; }
 apk() { image android; run scrconnect-android-build sh docker/scripts/apk.sh; }
 
 # A new build replaces the previous ones of its kind in dist/, which is meant to hold one current set
 prune() { # prune <target>
   case "$1" in
+    desktop_tests) return ;;
     desktop) pattern='scrconnect-*-linux-x86_64.tar.xz' ;;
     appimage) pattern='SCR_Connect-*-x86_64.AppImage' ;;
     flatpak) pattern='SCR_Connect-*-x86_64.flatpak' ;;
@@ -58,10 +61,10 @@ targets=${*:-desktop appimage flatpak apk}
 [ "$targets" = all ] && targets="desktop appimage flatpak apk"
 for t in $targets; do
   case "$t" in
-    desktop|appimage|flatpak|apk) echo "==> $t"; "$t"; prune "$t" ;;
-    *) echo "unknown target: $t (desktop, appimage, flatpak, apk, all)" >&2; exit 2 ;;
+    desktop|appimage|flatpak|apk|desktop_tests) echo "==> $t"; "$t"; prune "$t" ;;
+    *) echo "unknown target: $t (desktop, appimage, flatpak, apk, desktop_tests, all)" >&2; exit 2 ;;
   esac
 done
 
-(cd dist && rm -f SHA256SUMS && sha256sum -- *.apk *.AppImage *.flatpak *.tar.xz > SHA256SUMS 2>/dev/null || true)
+[ "$targets" = desktop_tests ] || (cd dist && rm -f SHA256SUMS && sha256sum -- *.apk *.AppImage *.flatpak *.tar.xz > SHA256SUMS 2>/dev/null || true)
 ls -lh dist

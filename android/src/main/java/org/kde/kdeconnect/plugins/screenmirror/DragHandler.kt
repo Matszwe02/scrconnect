@@ -26,67 +26,63 @@ import org.kde.kdeconnect.NetworkPacket
  */
 class DragHandler(
     context: Context,
-    /** state: "ready" (the window waits for the touch), "failed" (message), "ended" (accepted: an app took the drop). */
-    private val report: (id: String, state: String, accepted: Boolean?, message: String?) -> Unit,
+    /** state: "ready" (the window waits for the touch), "failed", "ended" (accepted: an app took the drop). */
+    private val report: (id: String, state: String, accepted: Boolean?) -> Unit,
 ) {
     private val context = context.applicationContext
     private val overlays = HashMap<String, DragOverlay>()
-    private val generations = HashMap<String, Int>()
+    private val generations = HashMap<String, Int>() // of the drag that [run] may still show; none: it may not
+    private var counter = 0
 
     /** Packet thread: what was prepared before is obsolete. Returns the number to give to [run]. */
+    @Synchronized
     fun next(id: String): Int {
-        val old: DragOverlay?
-        val generation: Int
-        synchronized(this) {
-            generation = (generations[id] ?: 0) + 1
-            generations[id] = generation
-            old = overlays.remove(id)
-        }
-        old?.cancel()
-        return generation
+        overlays.remove(id)?.cancel()
+        return (++counter).also { generations[id] = it }
     }
 
     /** The pointer left, or the session ended. */
+    @Synchronized
     fun cancel(id: String) {
-        next(id)
+        overlays.remove(id)?.cancel()
+        generations.remove(id)
     }
 
+    @Synchronized
     fun closeAll() {
-        val all = synchronized(this) {
-            generations.keys.forEach { generations[it] = generations.getValue(it) + 1 }
-            overlays.values.toList().also { overlays.clear() }
-        }
-        all.forEach { it.close() }
+        generations.clear()
+        overlays.values.forEach { it.close() }
+        overlays.clear()
     }
 
     /** Off the packet thread: it may fetch a file. [displayId] is where the mirrored screen or app is. */
     fun run(id: String, generation: Int, displayId: Int?, np: NetworkPacket) {
-        if (displayId == null) return report(id, "failed", null, "The app's display is not ready")
+        fun fail(reason: String, e: Exception? = null) = report(id, "failed", null).also { Log.w(TAG, "Cannot drag: $reason", e) }
+        if (displayId == null) return fail("the app's display is not ready")
         val prepared = try {
             prepare(np)
         } catch (e: Exception) {
-            Log.w(TAG, "Cannot prepare the drag", e)
-            return report(id, "failed", null, e.message)
-        } ?: return report(id, "failed", null, "Nothing to drag")
+            return fail("the payload cannot be prepared", e)
+        } ?: return fail("nothing to drag")
         lateinit var overlay: DragOverlay
         overlay = DragOverlay(context, displayId, prepared.clip, prepared.flags, prepared.label) { accepted ->
             // Not when a newer drag or a cancel has already replaced this one
-            val mine = synchronized(this) { overlays[id] === overlay && overlays.remove(id) != null }
-            if (mine) report(id, "ended", accepted, null)
+            if (take(id, overlay)) report(id, "ended", accepted)
         }
         synchronized(this) {
             if (generations[id] != generation) return
             overlays[id] = overlay
         }
         overlay.show { shown ->
-            if (shown) return@show report(id, "ready", null, null)
-            val current = synchronized(this) {
-                if (overlays[id] === overlay) overlays.remove(id)
-                generations[id] == generation
-            }
-            if (current) report(id, "failed", null, "The phone cannot draw over other apps here")
+            if (shown) return@show report(id, "ready", null)
+            take(id, overlay)
+            if (synchronized(this) { generations[id] == generation }) fail("the phone cannot draw over other apps here")
         }
     }
+
+    /** Whether [overlay] was still the one of [id]: it is forgotten either way. */
+    @Synchronized
+    private fun take(id: String, overlay: DragOverlay): Boolean = (overlays[id] === overlay).also { if (it) overlays.remove(id) }
 
     private class Prepared(val clip: ClipData, val flags: Int, val label: String)
 
@@ -111,11 +107,7 @@ class DragHandler(
         purge(root)
         val dir = File(root, "%08x".format(SecureRandom().nextInt())).apply { mkdirs() }
         val file = File(dir, DragRequest.cleanName(np.getStringOrNull("name")))
-        try {
-            payload.inputStream?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: throw IOException("No file")
-        } finally {
-            payload.close()
-        }
+        payload.inputStream?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: throw IOException("No file")
         return file
     }
 

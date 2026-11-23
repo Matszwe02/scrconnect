@@ -714,4 +714,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
     <string name="mirror_pairing_bad_code">The pairing code has 6 digits</string>
     <string name="mirror_pairing_no_dialog">The pairing dialog was not found. Keep “Pair device with pairing code” open and try again.</string>
     <string name="mirror_pairing_failed">Pairing failed. Check the code and try again.</string>
+    <string name="mirror_invalid_app">Invalid app</string>
+    <string name="webcam_camera_missing">Camera %1$s is not on this phone</string>
+    <string name="webcam_no_picture">no picture</string>
 </resources>

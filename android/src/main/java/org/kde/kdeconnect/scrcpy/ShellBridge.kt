@@ -6,7 +6,7 @@
 package org.kde.kdeconnect.scrcpy
 
 import android.content.Context
-import java.io.IOException
+import android.util.Log
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
@@ -64,7 +64,8 @@ object ShellBridge {
                         s.start()
                         if (!publish(s)) return
                         readClipboardMessages(s.controlInput) { onClipboard?.invoke(it) }
-                    } catch (_: IOException) {
+                    } catch (e: Exception) { // also a failing callback: this thread must not take the app down
+                        Log.w("ShellBridge", "The control server ended", e)
                     } finally {
                         unpublish(s)
                         s.close()

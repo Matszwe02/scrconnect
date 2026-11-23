@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.util.DisplayMetrics
 import android.view.Display
+import androidx.preference.PreferenceManager
 import org.kde.kdeconnect.KdeConnectAccessibilityService
 import org.kde.kdeconnect.scrcpy.ScrcpyControl
 import org.kde.kdeconnect.scrcpy.ShellBridge
@@ -144,7 +145,7 @@ class ShellInput(context: Context, private val exitEdge: Int, along: Float, priv
             // A new bridge server has no keyboard yet
             if (!ShellBridge.send(ScrcpyControl.uhidCreate(KEYBOARD_ID, "SCR Connect keyboard", REPORT_DESCRIPTOR))) return
             keyboardGeneration = ShellBridge.generation
-            val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(app)
+            val prefs = PreferenceManager.getDefaultSharedPreferences(app)
             if (!prefs.getBoolean(PREF_LAYOUT_HINT, false)) {
                 prefs.edit().putBoolean(PREF_LAYOUT_HINT, true).apply()
                 ShellBridge.send(ScrcpyControl.openHardKeyboardSettings())

@@ -11,8 +11,8 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
-import android.util.Log
 import android.provider.Settings
+import android.util.Log
 import androidx.annotation.StringRes
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import io.github.muntashirakon.adb.AdbStream
@@ -122,16 +122,18 @@ object SelfAdb {
         false
     }
 
+    // Synchronized so that the probe does not take a connection that another call is still making for a wedged one
+    @Synchronized
     fun connect(context: Context): Boolean {
         val m = manager(context)
-        if (isConnected(m) == null) reset(m) // wedged: see open()
+        val connected = isConnected(m)
+        if (connected == null) reset(m) // wedged: see open()
+        if (connected == true) return true
         return connectFresh(context)
     }
 
-    @Synchronized
     private fun connectFresh(context: Context): Boolean {
         val m = manager(context)
-        if (isConnected(m) == true) return true
         if (!isSupported()) return false
         if (connectTcpPort(m)) return true
         if (!isWifiConnected(context)) return false
@@ -148,7 +150,7 @@ object SelfAdb {
      * without a limit, and a reply that comes too early is missed for good: that open would then hold the library's lock
      * forever, and with it every later ADB call. Null on timeout; a result that arrives late goes to [onLate].
      */
-    private fun <T : Any> bounded(timeoutMs: Long, onLate: (T) -> Unit = {}, block: () -> T): T? {
+    internal fun <T : Any> bounded(timeoutMs: Long, onLate: (T) -> Unit = {}, block: () -> T): T? {
         val result = ArrayBlockingQueue<Result<T>>(1)
         val abandoned = AtomicBoolean()
         thread(isDaemon = true, name = "adb-call") {
@@ -157,7 +159,11 @@ object SelfAdb {
                 if (abandoned.get()) r.getOrNull()?.let(onLate) else result.offer(r)
             }
         }
-        result.poll(timeoutMs, TimeUnit.MILLISECONDS)?.let { return it.getOrThrow() }
+        try {
+            result.poll(timeoutMs, TimeUnit.MILLISECONDS)?.let { return it.getOrThrow() }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt() // the caller sees the flag; a late result still goes to onLate
+        }
         synchronized(abandoned) {
             abandoned.set(true)
             result.poll()?.let { return it.getOrThrow() }
@@ -280,7 +286,7 @@ object SelfAdb {
     }
 
     // libadb ends a finished stream with IOException("Stream closed") instead of -1
-    fun readAll(input: InputStream): ByteArray {
+    private fun readAll(input: InputStream): ByteArray {
         val out = ByteArrayOutputStream()
         try {
             input.copyTo(out)

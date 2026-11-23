@@ -14,9 +14,8 @@ case "$KEYSTORE_FILE" in ""|/*) ;; *) KEYSTORE_FILE="$ROOT/$KEYSTORE_FILE" ;; es
 mkdir -p dist
 cd android
 
-# The APK is packaged from scratch every time: the incremental packaging kept a stale classes3.dex (core classes and the
-# webcam plugin of an early build) in every APK since, although the merged dex files were up to date. The rest of the build
-# stays incremental.
+# The APK is packaged from scratch every time: incremental packaging once kept a stale classes3.dex in every APK. The rest
+# of the build stays incremental.
 rm -rf build/outputs/apk build/intermediates/incremental/packageDebug build/intermediates/incremental/packageRelease \
   build/intermediates/apk
 

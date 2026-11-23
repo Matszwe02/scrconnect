@@ -76,8 +76,13 @@ ShareInputDevicesPlugin::ShareInputDevicesPlugin(QObject *parent, const QVariant
     : KdeConnectPlugin(parent, args)
 {
 #ifdef HAVE_X11_BACKEND
-    if (X11InputCapture::isUsable()) {
-        m_inputCaptureSession = new X11InputCapture(this);
+    if (X11InputCapture::isSession()) {
+        auto *x11 = new X11InputCapture(this);
+        if (x11->isValid()) {
+            m_inputCaptureSession = x11;
+        } else {
+            delete x11;
+        }
     }
 #endif
     if (!m_inputCaptureSession) {
@@ -89,8 +94,9 @@ ShareInputDevicesPlugin::ShareInputDevicesPlugin(QObject *parent, const QVariant
         m_lastPhonePacket.restart();
         m_watchdog.start();
         // "modded" and "along" (position along the edge, 0..1) are for this fork's phone app; others ignore them
-        const double length = barrier.dx() ? barrier.dx() : barrier.dy();
-        const double along = length ? (barrier.dx() ? delta.x() : delta.y()) / length : 0.5;
+        const bool horizontal = barrier.dx() != 0;
+        const double length = horizontal ? barrier.dx() : barrier.dy();
+        const double along = length ? (horizontal ? delta.x() : delta.y()) / length : 0.5;
         NetworkPacket packet(PACKET_TYPE_SHAREINPUTDEVICES_REQUEST,
                              {{u"exitEdge"_s, configuredEdge()}, {u"deltax"_s, delta.x()}, {u"deltay"_s, delta.y()}, {u"along"_s, along}, {u"modded"_s, true}});
         sendPacket(packet);
@@ -113,12 +119,10 @@ ShareInputDevicesPlugin::ShareInputDevicesPlugin(QObject *parent, const QVariant
         sendInput(input);
     });
     connect(m_inputCaptureSession, &InputCaptureBackend::scrollDelta, this, [this](double x, double y) {
-        qDebug() << "scrollDelta" << x << y;
         // scrollDirection in kdeconnect is inverted compared to what we get here
         sendInput({{u"scroll"_s, true}, {u"dx"_s, x}, {u"dy"_s, y}});
     });
     connect(m_inputCaptureSession, &InputCaptureBackend::scrollDiscrete, this, [this](int x, int y) {
-        qDebug() << "scolldiscrete" << x << y;
         constexpr auto anglePer120Step = 15 / 120.0;
         QVariantMap input{{u"scroll"_s, true}, {u"dx"_s, x * anglePer120Step}, {u"dy"_s, -y * anglePer120Step}};
         if (m_shellInput) { // wheel notches, positive = right / up
@@ -157,7 +161,6 @@ ShareInputDevicesPlugin::ShareInputDevicesPlugin(QObject *parent, const QVariant
         if (m_shellInput) {
             return;
         }
-        qDebug() << "sending key" << text << modifiers << specialKeysMap.value(key);
         sendInput({
             {u"key"_s, text},
             {u"specialKey"_s, specialKeysMap.value(key)},

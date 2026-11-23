@@ -58,8 +58,8 @@ class InputDevicesReceiverPlugin : Plugin() {
 
     /**
      * While the phone holds the pointer it tells the computer every second. The computer gives up on a phone that falls
-     * silent (link lost, app hung) and takes the pointer back, instead of leaving the user without one. Runs on the main
-     * thread on purpose: it starts only once the phone has taken the pointer, so a phone stuck on the way never sends it.
+     * silent (link lost, app hung) and takes the pointer back, instead of leaving the user without one. It starts only
+     * once the phone has taken the pointer, so a phone stuck on the way never sends it.
      */
     private val heartbeatHandler = Handler(Looper.getMainLooper())
     private val heartbeat = object : Runnable {

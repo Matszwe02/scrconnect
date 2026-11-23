@@ -6,24 +6,20 @@
 
 #pragma once
 
-#include <QDBusInterface>
 #include <QDBusServiceWatcher>
-#include <QElapsedTimer>
 #include <QImage>
 #include <QLocalSocket>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QPointer>
 #include <QTimer>
 #include <QWidget>
 
 #include <memory>
 
 #include "../scrcpyprotocol.h"
-#include "kwinscript.h"
 #include "../videodecoder.h"
+#include "dbusinterfaces.h"
+#include "kwinscript.h"
 
-class QMimeData;
+class MirrorDrag;
 
 struct MirrorOptions {
     QString deviceId;
@@ -68,11 +64,9 @@ protected:
     void dropEvent(QDropEvent *event) override;
     bool focusNextPrevChild(bool next) override;
 
-private Q_SLOTS:
+private:
     void onStatus(const QString &sessionId, const QString &state, const QString &message);
     void onDragState(const QString &sessionId, const QString &state, bool accepted);
-
-private:
     void lockSize(bool lock);
     bool appMode() const
     {
@@ -90,23 +84,12 @@ private:
     void fitToPicture();
     void sendDisplaySize();
     void flash(const QString &text, int milliseconds = 5000);
-    // Dragging text or files from the computer onto an app of the phone: the phone puts a transparent window over the display
-    // and answers "ready"; the touch injected then is a drag of the phone's own, and the app under the pointer gets the drop.
-    void beginDrag(const QMimeData *mime, QPointF position);
-    bool startDragTransfer(const QString &kind, const QString &data, const QString &type, qint64 size);
-    void fetchDraggedImage(const QUrl &url, const QString &fallbackText);
-    void abortDrag();
-    void giveUpDrag();
-    void shareDropped();
-    void finishDrop();
-    void resetDrag();
-    void shareFiles(const QStringList &paths);
     QSize displaySize() const;
     QRectF pictureRect() const;
     QPoint framePosition(QPointF position) const;
 
     MirrorOptions m_options;
-    QDBusInterface m_plugin;
+    ScreenMirrorDeviceDbusInterface m_plugin;
     QDBusServiceWatcher m_daemonWatcher;
     bool m_ended = false; // the session is over and nothing will revive it by itself: a click or key press starts a new one
     QString m_sessionId;
@@ -128,22 +111,6 @@ private:
     int m_phoneEdge = 0; // Qt::Edge
     bool m_dragArmed = false;
     QTimer m_dragTimer;
-    enum class Drag {
-        None,
-        Preparing, // the phone is getting the payload and its window ready
-        Active, // the phone's drag runs: the pointer's moves are touches
-        Dropped, // released; waiting to hear whether an app took it
-    };
-    Drag m_drag = Drag::None;
-    QPointF m_dragPos;
-    bool m_dropPending = false; // released while the phone was still preparing
-    QStringList m_dragFiles; // what is dragged, to send to the phone the old way when no app takes the drop
-    QTimer m_dropTimer;
-    QNetworkAccessManager m_net; // an image dragged out of a web page is fetched here
-    QPointer<QNetworkReply> m_fetch;
-    int m_dragSerial = 0; // changes with every drag, so that a fetch that outlived its drag is ignored
-    QElapsedTimer m_dragClock; // since the touch that starts the phone's drag
+    MirrorDrag *m_drag;
     bool m_sizeLocked = false;
-    QSize m_unlockedMinimum;
-    QSize m_unlockedMaximum;
 };

@@ -6,15 +6,10 @@
 package org.kde.kdeconnect.plugins.screenmirror
 
 import android.app.Activity
-import android.app.ActivityOptions
-import android.app.Notification
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ApplicationInfo
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.PowerManager
@@ -24,20 +19,11 @@ import android.util.Log
 import android.view.Display
 import androidx.core.content.ContextCompat
 import io.github.muntashirakon.adb.AdbStream
-import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import org.kde.kdeconnect.NetworkPacket
 import org.kde.kdeconnect.plugins.PluginFactory.LoadablePlugin
-import org.kde.kdeconnect.plugins.notifications.NotificationReceiver
-import org.kde.kdeconnect.plugins.notifications.NotificationsPlugin
 import org.kde.kdeconnect.scrcpy.AppAudioCapture
 import org.kde.kdeconnect.scrcpy.ControlSplitter
 import org.kde.kdeconnect.scrcpy.ScrcpyControl
@@ -46,7 +32,6 @@ import org.kde.kdeconnect.scrcpy.ScrcpySession
 import org.kde.kdeconnect.scrcpy.SelfAdb
 import org.kde.kdeconnect.ui.PluginSettingsFragment
 import org.kde.kdeconnect_tp.R
-import kotlin.concurrent.thread
 
 /**
  * Shows the phone's screen, or single apps on virtual displays, on the computer. The phone relays the scrcpy sockets as
@@ -68,7 +53,7 @@ import kotlin.concurrent.thread
  *     mirror.status   {sessionId, state: "needs_setup"|"stopped"|"error"|"screen_off"|"screen_on", message?}
  *     mirror.apps     {apps: [{label, package, system}]}
  *     mirror.icons    {icons: [{package, icon (base64 PNG)}]}
- *     mirror.drag.state {sessionId, state: "ready"|"failed"|"ended", accepted? (ended), message? (failed)}
+ *     mirror.drag.state {sessionId, state: "ready"|"failed"|"ended", accepted? (ended)}
  *     mirror.video / mirror.audio  {sessionId} + endless payload
  */
 @LoadablePlugin
@@ -88,12 +73,12 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
 
     fun openOnPcEnabled(): Boolean = preferences.getBoolean(PREF_OPEN_ON_PC, true) && SelfAdb.isSetUp(context)
 
-    /** [handoff]: the task moved from the phone into this window, to bring it back. */
-    private class Live(val session: ScrcpySession, val packageName: String?, handoff: Handoff.Task?, val app: Boolean) {
-        /** Null once the task is gone (an app that closes itself when moved to another display). */
+    /**
+     * [handoff]: the task that moved from the phone into this window, to bring it back. Null once the task is gone (an app
+     * that closes itself when moved to another display).
+     */
+    private class Live(val session: ScrcpySession, val packageName: String?, @Volatile var handoff: Handoff.Task?, val app: Boolean) {
         @Volatile
-        var handoff: Handoff.Task? = handoff
-
         var appAudio: AdbStream? = null
 
         @Volatile
@@ -112,7 +97,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
 
     private val sessions = ConcurrentHashMap<String, Live>()
 
-    private val control = Executors.newSingleThreadExecutor()
+    private val controlSender = Executors.newSingleThreadExecutor()
 
     // Lazy: the plugin's context is set after its constructor ran
     private val drags by lazy { DragHandler(context, ::reportDrag) }
@@ -197,14 +182,14 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         sessions.values.forEach { it.close() }
         sessions.clear()
         updateAwake()
-        control.shutdownNow()
+        controlSender.shutdownNow()
         super.onDestroy()
     }
 
     override fun onPacketReceived(np: NetworkPacket): Boolean {
         val id = np.getString("sessionId", "")
         when (np.type) {
-            APPS_REQUEST -> executor.execute { sendApps(np.getStringList("icons")) }
+            APPS_REQUEST -> executor.execute { AppCatalog.packets(context, np.getStringList("icons"), APPS, ICONS).forEach(device::sendPacket) }
             REQUEST -> executor.execute { start(id, np) }
             CONTROL -> runCatching { Base64.decode(np.getString("data", ""), Base64.DEFAULT) }.getOrNull()?.let { control(id, it) }
             STOP -> stop(id)
@@ -215,60 +200,36 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         return true
     }
 
-    private fun reportDrag(id: String, state: String, accepted: Boolean?, message: String?) {
+    private fun reportDrag(id: String, state: String, accepted: Boolean?) {
         val np = NetworkPacket(DRAG_STATE)
         np["sessionId"] = id
         np["state"] = state
         accepted?.let { np["accepted"] = it }
-        message?.let { np["message"] = it }
         device.sendPacket(np)
     }
 
     private fun drag(id: String, np: NetworkPacket) {
         if (np.getString("action", "") != "begin") return drags.cancel(id)
-        val live = sessions[id] ?: return
+        val live = sessions[id]
+        if (live == null) {
+            np.payload?.close()
+            return
+        }
         val generation = drags.next(id)
         executor.execute {
-            // An app window is a display of its own, and so is where the drop has to happen
-            val display = if (live.app) live.session.awaitDisplayId() else Display.DEFAULT_DISPLAY
-            drags.run(id, generation, display, np)
+            try {
+                // An app window is a display of its own, and so is where the drop has to happen
+                val display = if (live.app) live.session.awaitDisplayId() else Display.DEFAULT_DISPLAY
+                drags.run(id, generation, display, np)
+            } finally {
+                np.payload?.close() // whatever the way out: the computer is waiting on it
+            }
         }
     }
 
     private fun send(id: String, message: ByteArray) {
         val live = sessions[id] ?: return
-        runCatching { control.execute { runCatching { live.session.send(message) } } }
-    }
-
-    /** Icons are slow to draw, so they are sent separately, only for the apps asked for. */
-    private fun sendApps(iconsFor: List<String>?) {
-        val pm = context.packageManager
-        val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .map { it.activityInfo.applicationInfo }
-            .distinctBy { it.packageName }
-            .filter { it.packageName != context.packageName }
-        fun packet(type: String, key: String, list: List<ApplicationInfo>, entry: JsonObjectBuilder.(ApplicationInfo) -> Unit) {
-            val np = NetworkPacket(type)
-            np[key] = buildJsonArray { list.forEach { add(buildJsonObject { put("package", it.packageName); entry(it) }) } }
-            device.sendPacket(np)
-        }
-        if (iconsFor == null) {
-            packet(APPS, "apps", apps) {
-                put("label", it.loadLabel(pm).toString())
-                put("system", it.flags and ApplicationInfo.FLAG_SYSTEM != 0)
-            }
-        } else {
-            apps.filter { it.packageName in iconsFor }.chunked(20).forEach { batch -> packet(ICONS, "icons", batch) { put("icon", icon(it)) } }
-        }
-    }
-
-    private fun icon(app: ApplicationInfo): String {
-        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
-        app.loadIcon(context.packageManager).apply { setBounds(0, 0, 64, 64) }.draw(Canvas(bitmap))
-        val png = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, png)
-        bitmap.recycle()
-        return Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP)
+        runCatching { controlSender.execute { runCatching { live.session.send(message) } } }
     }
 
     private fun start(id: String, np: NetworkPacket) {
@@ -279,7 +240,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         val pkg = np.getStringOrNull("package")?.takeIf(ScrcpySession::isValidPackageName)
         val notificationId = np.getStringOrNull("notificationId")?.takeIf { it.isNotEmpty() }
         val handoff = np.getBoolean("handoff", false)
-        if (app && pkg == null && notificationId == null) return status(id, STATE_ERROR, "Invalid app")
+        if (app && pkg == null && notificationId == null) return status(id, STATE_ERROR, context.getString(R.string.mirror_invalid_app))
         // Android 13+ app windows capture only their own app's sound; otherwise the phone's whole output
         val audio = np.getBoolean("audio", false)
         val ownAppAudio = audio && app && Build.VERSION.SDK_INT >= 33
@@ -293,7 +254,8 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
             if (app && OWN_DISPLAY_POWER) add("power_on=false")
             if (audio && !ownAppAudio) add("audio_codec=raw")
             if (app) {
-                val (w, h) = np.getInt("width", 0).coerceIn(0, 0xFFFF) to np.getInt("height", 0).coerceIn(0, 0xFFFF)
+                val w = np.getInt("width", 0).coerceIn(0, 0xFFFF)
+                val h = np.getInt("height", 0).coerceIn(0, 0xFFFF)
                 add("new_display=" + if (w > 0 && h > 0) "${w}x$h" else "")
                 add("vd_system_decorations=false")
                 add("flex_display=true")
@@ -353,49 +315,28 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
                 pkg?.let { send(id, ScrcpyControl.startApp(it)) }
             }
             notificationId != null -> openNotification(id, live, notificationId, pkg)
-            app -> send(id, ScrcpyControl.startApp(pkg!!))
+            app -> pkg?.let { send(id, ScrcpyControl.startApp(it)) }
         }
     }
 
     /** Some apps close themselves when moved to another display: start them afresh in the window then. */
-    private fun checkHandoffSurvived(id: String, live: Live, task: Handoff.Task) = thread(isDaemon = true, name = "handoff-check") {
+    private fun checkHandoffSurvived(id: String, live: Live, task: Handoff.Task) = executor.execute {
         Thread.sleep(HANDOFF_CHECK_MS)
-        if (sessions[id] !== live) return@thread
+        if (sessions[id] !== live) return@execute
         val exists = Handoff.exists(context, task.id)
         Log.i(TAG, "Hand-off of ${task.packageName} (task ${task.id}) to app window $id: task ${if (exists) "kept" else "gone, starting the app there"}")
-        if (exists) return@thread
+        if (exists) return@execute
         live.handoff = null
         send(id, ScrcpyControl.startApp(task.packageName))
     }
 
-    /** Fires the notification's own intent on the session's display, so that the exact chat or mail opens. */
+    /** Opens the notification's target in the window; where it is gone, the app's own start screen. */
     private fun openNotification(id: String, live: Live, notificationId: String, packageName: String?) {
         val display = live.session.awaitDisplayId() ?: return
         val pkg = packageName?.takeIf(ScrcpySession::isValidPackageName) ?: live.packageName
         // A running app would only come to the front on the phone's screen
         pkg?.let { Handoff.find(context, it) }?.let { Handoff.move(context, it, display) }
-        val opened = CountDownLatch(1)
-        var ok = false
-        NotificationReceiver.RunCommand(context) { service ->
-            runCatching {
-                val sbn = service.activeNotifications.firstOrNull { NotificationsPlugin.notificationKey(it) == notificationId }
-                val options = ActivityOptions.makeBasic().setLaunchDisplayId(display)
-                // Allowed from the background: the setup granted SYSTEM_ALERT_WINDOW
-                if (Build.VERSION.SDK_INT >= 36) {
-                    options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS)
-                } else if (Build.VERSION.SDK_INT >= 34) {
-                    @Suppress("DEPRECATION")
-                    options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
-                }
-                sbn?.notification?.contentIntent?.send(context, 0, null, null, null, null, options.toBundle())?.also {
-                    if (sbn.notification.flags and Notification.FLAG_AUTO_CANCEL != 0) service.cancelNotification(sbn.key)
-                    ok = true
-                }
-            }
-            opened.countDown()
-        }
-        opened.await(3, TimeUnit.SECONDS)
-        if (!ok && pkg != null) send(id, ScrcpyControl.startApp(pkg))
+        if (!NotificationOpener.open(context, notificationId, display) && pkg != null) send(id, ScrcpyControl.startApp(pkg))
     }
 
     /** Phone Leap's pointer left the phone with the button held: passes the app in front to [offer] (package, task, label). */

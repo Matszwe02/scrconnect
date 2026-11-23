@@ -47,6 +47,9 @@ StreamRelay::~StreamRelay()
 
 void StreamRelay::setSource(const QSharedPointer<QIODevice> &source)
 {
+    if (m_source) {
+        m_source->disconnect(this);
+    }
     m_source = source;
     connect(source.data(), &QIODevice::readyRead, this, &StreamRelay::relay);
     connect(source.data(), &QIODevice::readChannelFinished, this, [this] {
@@ -63,7 +66,11 @@ void StreamRelay::relay()
     const QByteArray data = m_source->readAll();
     if (m_client) {
         m_client->write(data);
-    } else if ((m_pending += data).size() > kMaxPending) {
+    } else {
+        m_pending += data;
+    }
+    // A viewer that stalls (or never connects) must not make the daemon buffer the stream for ever
+    if ((m_client ? m_client->bytesToWrite() : m_pending.size()) > kMaxPending) {
         m_pending.clear();
         m_source->disconnect(this);
         QMetaObject::invokeMethod(this, &StreamRelay::closed, Qt::QueuedConnection);

@@ -89,28 +89,24 @@ class ClipboardListener {
             val content = item.coerceToText(context).toString()
             val contentType = detectContentType(clip)
 
-            if (content == currentContent && contentType == currentContentType) {
-                return
-            }
-            updateTimestamp = System.currentTimeMillis()
-            currentContent = content
-            currentContentType = contentType
-
-            for (observer in observers) {
-                observer.clipboardChanged(content, contentType)
-            }
+            publish(content, contentType)
         } catch (_: Exception) {
             //Probably clipboard was not text
         }
     }
 
+    // The bridge also echoes what the app set itself, with the type it had: only a change of the text counts
     private fun onShellClipboard(content: String) {
-        if (content == currentContent) return
+        if (content != currentContent) publish(content, ClipboardContentType.Text)
+    }
+
+    private fun publish(content: String, contentType: ClipboardContentType) {
+        if (content == currentContent && contentType == currentContentType) return
         updateTimestamp = System.currentTimeMillis()
         currentContent = content
-        currentContentType = ClipboardContentType.Text
+        currentContentType = contentType
         for (observer in observers) {
-            observer.clipboardChanged(content, ClipboardContentType.Text)
+            observer.clipboardChanged(content, contentType)
         }
     }
 

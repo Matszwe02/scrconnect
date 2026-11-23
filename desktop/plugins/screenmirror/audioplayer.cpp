@@ -28,13 +28,15 @@ AudioPlayer::~AudioPlayer()
 {
     m_stream->disconnect(this);
     m_stream->close();
-    if (m_helper) {
+    if (m_helper && m_helper->state() == QProcess::NotRunning) {
+        delete m_helper; // it never started: no finished() will come
+    } else if (m_helper) {
+        // The daemon does not wait for it: it quits at the end of its input, and is killed if it does not
         m_helper->disconnect(this);
-        m_helper->closeWriteChannel(); // it quits at the end of its input
-        if (!m_helper->waitForFinished(1000)) {
-            m_helper->kill();
-            m_helper->waitForFinished(1000);
-        }
+        m_helper->setParent(nullptr);
+        connect(m_helper, &QProcess::finished, m_helper, &QObject::deleteLater);
+        QTimer::singleShot(2000, m_helper, &QProcess::kill);
+        m_helper->closeWriteChannel();
     }
 }
 

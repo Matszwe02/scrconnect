@@ -25,9 +25,9 @@ object Handoff {
     private val COMPONENT = Regex("[A-Za-z][\\w.]*/[\\w.$]+")
 
     // The ADB library sometimes loses a short command's reply: the second try nearly always gets it
-    private fun shell(context: Context, command: String): String {
+    private fun shell(context: Context, command: String): String? {
         repeat(2) { runCatching { return SelfAdb.shell(context, "$command 2>&1") } }
-        return ""
+        return null
     }
 
     private fun skipped(context: Context) = setOfNotNull(
@@ -39,7 +39,7 @@ object Handoff {
 
     fun top(context: Context, displayId: Int): Task? {
         val skip = skipped(context)
-        for (stack in shell(context, "cmd activity stack list").split(STACK)) {
+        for (stack in shell(context, "cmd activity stack list").orEmpty().split(STACK)) {
             if (!stack.lineSequence().first().contains("displayId=$displayId ") || "visible=true" !in stack) continue
             if ("mActivityType=home" in stack || "mActivityType=recents" in stack) continue
             val task = TASK.find(stack) ?: continue
@@ -50,20 +50,20 @@ object Handoff {
     }
 
     fun foreground(context: Context): Task? = top(context, 0)
-        ?: RESUMED.find(shell(context, "dumpsys activity activities | grep ResumedActivity | head -1"))?.let {
+        ?: RESUMED.find(shell(context, "dumpsys activity activities | grep ResumedActivity | head -1").orEmpty())?.let {
             Task(it.groupValues[2], it.groupValues[3].toInt(), it.groupValues[1]).takeIf { t -> t.packageName !in skipped(context) }
         }
 
     fun find(context: Context, packageName: String): Task? =
-        Regex("taskId=(\\d+): ${Regex.escape(packageName)}/").find(shell(context, "cmd activity stack list"))?.let {
+        Regex("taskId=(\\d+): ${Regex.escape(packageName)}/").find(shell(context, "cmd activity stack list").orEmpty())?.let {
             Task(packageName, it.groupValues[1].toInt(), null)
         }
 
     // Only task list entries ("* Task{" from Android 11, "* TaskRecord{" before): other lines keep naming a task after it is gone
     fun exists(context: Context, taskId: Int): Boolean =
-        Regex("(?m)^\\s*\\* Task\\w*\\{\\S+ #$taskId\\b").containsMatchIn(shell(context, "dumpsys activity activities | grep -F '* Task'"))
+        shell(context, "dumpsys activity activities | grep -F '* Task'")?.let { Regex("(?m)^\\s*\\* Task\\w*\\{\\S+ #$taskId\\b").containsMatchIn(it) } ?: true // no answer: not gone
 
-    private fun ok(out: String) = listOf("Error", "Exception", "Unknown").none { out.contains(it, ignoreCase = true) }
+    private fun ok(out: String?) = out != null && listOf("Error", "Exception", "Unknown").none { out.contains(it, ignoreCase = true) }
 
     /** Brings the activity's task to the front (FLAG_ACTIVITY_REORDER_TO_FRONT), on [displayId] or where it is. */
     private fun start(context: Context, component: String?, displayId: Int? = null): Boolean {

@@ -17,7 +17,6 @@ import android.content.pm.ApplicationInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
-import android.os.Build
 import android.os.Looper
 import java.io.BufferedOutputStream
 import java.io.DataOutputStream
@@ -41,7 +40,7 @@ object AppAudioCapture {
         val record = createRecord(shellContext(), args.single().toInt())
         record.startRecording()
         val out = DataOutputStream(BufferedOutputStream(FileOutputStream(FileDescriptor.out)))
-        out.write(byteArrayOf(0, 'r'.code.toByte(), 'a'.code.toByte(), 'w'.code.toByte()))
+        out.write(byteArrayOf(0) + "raw".toByteArray())
         val buffer = ByteArray(4096)
         while (true) {
             val n = record.read(buffer, 0, buffer.size)
@@ -97,13 +96,11 @@ object AppAudioCapture {
         val thread = threadClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
         field("sCurrentActivityThread").set(null, thread)
         field("mSystemThread").setBoolean(thread, true)
-        if (Build.VERSION.SDK_INT >= 31) {
-            runCatching {
-                val controllerClass = Class.forName("android.app.ConfigurationController")
-                val controller = controllerClass.getDeclaredConstructor(Class.forName("android.app.ActivityThreadInternal"))
-                    .apply { isAccessible = true }.newInstance(thread)
-                field("mConfigurationController").set(thread, controller)
-            }
+        runCatching {
+            val controllerClass = Class.forName("android.app.ConfigurationController")
+            val controller = controllerClass.getDeclaredConstructor(Class.forName("android.app.ActivityThreadInternal"))
+                .apply { isAccessible = true }.newInstance(thread)
+            field("mConfigurationController").set(thread, controller)
         }
         runCatching {
             val bindDataClass = Class.forName("android.app.ActivityThread\$AppBindData")
@@ -122,7 +119,6 @@ object AppAudioCapture {
         override fun getOpPackageName() = SHELL_PACKAGE
         override fun getApplicationContext() = this
 
-        override fun getAttributionSource(): AttributionSource =
-            if (Build.VERSION.SDK_INT >= 31) AttributionSource.Builder(SHELL_UID).setPackageName(SHELL_PACKAGE).build() else super.getAttributionSource()
+        override fun getAttributionSource(): AttributionSource = AttributionSource.Builder(SHELL_UID).setPackageName(SHELL_PACKAGE).build()
     }
 }

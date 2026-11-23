@@ -33,8 +33,13 @@ public:
     explicit X11InputCapture(QObject *parent);
     ~X11InputCapture() override;
 
-    /** A plain X11 session (not XWayland: barriers only affect X clients there) with XFixes 5 and XInput 2.3. */
-    static bool isUsable();
+    /** A plain X11 session (not XWayland: barriers only affect X clients there). */
+    static bool isSession();
+    /** The X server has XFixes 5 and XInput 2.3. */
+    bool isValid() const
+    {
+        return m_notifier != nullptr;
+    }
 
     void setBarrierEdge(Qt::Edge edge) override;
     void release(const QPointF &position) override;
@@ -74,6 +79,7 @@ private:
     QElapsedTimer m_lastHit;
     QElapsedTimer m_lastRelease;
     bool m_active = false;
+    bool m_stale = false; // the monitors or the edge changed while the barriers were in use
     xkb_keymap *m_keymap = nullptr;
     xkb_state *m_xkbState = nullptr;
     int32_t m_keyboardId = -1;

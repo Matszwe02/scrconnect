@@ -186,7 +186,14 @@ object SelfAdb {
         runCatching { Socket().use { it.connect(InetSocketAddress("127.0.0.1", TCP_PORT), 500) } }.isSuccess
 
     private fun switchToTcpPort(context: Context, m: Manager) {
-        runCatching { m.openStream("tcpip:$TCP_PORT").use { readAll(it.openInputStream()) } }
+        // adbd restarts as it answers, so the reply or the stream's end may never arrive: this runs under connectFresh's lock,
+        // and an unbounded read here would block every later ADB call
+        runCatching {
+            bounded(OPEN_TIMEOUT_MS, onLate = { runCatching { it.close() } }) { m.openStream("tcpip:$TCP_PORT") }?.let { stream ->
+                runCatching { within(stream, CALL_TIMEOUT_MS) { readAll(stream.openInputStream()) } }
+                runCatching { stream.close() }
+            }
+        }
         runCatching { m.disconnect() }
         repeat(20) {
             Thread.sleep(500)

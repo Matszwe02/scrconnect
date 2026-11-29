@@ -45,6 +45,9 @@ object ShellBridge {
         }
     }
 
+    /** Whether [send] reaches a server. */
+    val isReady: Boolean get() = session != null
+
     fun isServing(prefix: String): Boolean = session != null && synchronized(users) { users.any { it.startsWith(prefix) } }
 
     fun send(message: ByteArray): Boolean {

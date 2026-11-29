@@ -18,6 +18,7 @@ import org.kde.kdeconnect.plugins.PluginFactory.LoadablePlugin
 import org.kde.kdeconnect.plugins.mousereceiver.MouseReceiverPlugin
 import org.kde.kdeconnect.plugins.screenmirror.ScreenMirrorPlugin
 import org.kde.kdeconnect.scrcpy.SelfAdb
+import org.kde.kdeconnect.scrcpy.ShellBridge
 import org.kde.kdeconnect_tp.R
 
 @LoadablePlugin
@@ -44,6 +45,7 @@ class InputDevicesReceiverPlugin : Plugin() {
 
     private var lastAlong = 0.5
     private var lastReleaseAt = 0L
+    private var bridgeReadyAt = 0L
 
     /** A computer running this fork marks Phone Leap's input "leap", which tells it from the remote control's and keyboard's. */
     private fun strayLeapInput(np: NetworkPacket) =
@@ -60,11 +62,24 @@ class InputDevicesReceiverPlugin : Plugin() {
      * While the phone holds the pointer it tells the computer every second. The computer gives up on a phone that falls
      * silent (link lost, app hung) and takes the pointer back, instead of leaving the user without one. It starts only
      * once the phone has taken the pointer, so a phone stuck on the way never sends it.
+     *
+     * Without a shell server the cursor would move but nothing could be clicked or typed (ADB refuses the app, the server
+     * does not start): after [BRIDGE_TIMEOUT_MS] of that the phone gives the pointer back and the computer says why.
      */
     private val heartbeatHandler = Handler(Looper.getMainLooper())
     private val heartbeat = object : Runnable {
         override fun run() {
             if (shellInput == null && Cursor.enterEdge == NONE_EDGE) return
+            if (shellInput != null) {
+                val now = SystemClock.elapsedRealtime()
+                if (ShellBridge.isReady) {
+                    bridgeReadyAt = now
+                } else if (now - bridgeReadyAt > BRIDGE_TIMEOUT_MS) {
+                    release(0, 0, "needs_setup", lastAlong)
+                    endShellInput()
+                    return
+                }
+            }
             val np = NetworkPacket(PACKET_TYPE_SHAREINPUTDEVICES)
             np["alive"] = true
             device.sendPacket(np)
@@ -101,6 +116,7 @@ class InputDevicesReceiverPlugin : Plugin() {
         endShellInput()
     }
 
+    @Synchronized
     private fun endShellInput() {
         shellInput?.end()
         shellInput = null
@@ -121,6 +137,7 @@ class InputDevicesReceiverPlugin : Plugin() {
         val reply = NetworkPacket(PACKET_TYPE_SHAREINPUTDEVICES)
         reply["shellInput"] = true
         device.sendPacket(reply)
+        bridgeReadyAt = SystemClock.elapsedRealtime() // the server has this long to start
         startHeartbeat()
         return true
     }
@@ -260,6 +277,7 @@ class InputDevicesReceiverPlugin : Plugin() {
         private const val NONE_EDGE = 0
         private const val RECLAIM_AFTER_MS = 1000L
         private const val HEARTBEAT_MS = 1000L
+        private const val BRIDGE_TIMEOUT_MS = 8000L
 
         private const val PACKET_TYPE_MOUSEPAD_REQUEST = "kdeconnect.mousepad.request"
         private const val PACKET_TYPE_SHAREINPUTDEVICES = "kdeconnect.shareinputdevices"

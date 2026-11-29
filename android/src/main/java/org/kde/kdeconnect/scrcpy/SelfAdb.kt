@@ -56,6 +56,9 @@ object SelfAdb {
     private const val OPEN_TIMEOUT_MS = 8_000L
     private const val SHELL_TIMEOUT_MS = 8_000L
 
+    // Settings.Global.ADB_ALLOWED_CONNECTION_TIME, hidden from apps
+    private const val ADB_ALLOWED_CONNECTION_TIME = "adb_allowed_connection_time"
+
     // Unlike wireless debugging, it stays open off Wi-Fi until reboot
     private const val TCP_PORT = 5555
 
@@ -129,7 +132,18 @@ object SelfAdb {
         val connected = isConnected(m)
         if (connected == null) reset(m) // wedged: see open()
         if (connected == true) return true
-        return connectFresh(context)
+        return connectFresh(context).also { if (it) keepAuthorized(context) }
+    }
+
+    /**
+     * Android forgets an ADB key that it has not seen connect for 7 days, this app's too: the phone then rejects the app
+     * until it is paired again. 0 turns the expiry off, as "Disable adb authorisation timeout" in Developer options does.
+     * It applies to the keys of computers as well.
+     */
+    private fun keepAuthorized(context: Context) {
+        if (!isSetUp(context)) return // right after pairing: grantSelf() does it
+        runCatching { Settings.Global.putLong(context.contentResolver, ADB_ALLOWED_CONNECTION_TIME, 0) }
+            .onFailure { Log.w(TAG, "Cannot turn off the ADB authorization timeout", it) }
     }
 
     private fun connectFresh(context: Context): Boolean {
@@ -282,7 +296,7 @@ object SelfAdb {
 
     private fun grantSelf(context: Context) {
         val p = context.packageName
-        runCatching { shell(context, "pm grant $p ${Manifest.permission.WRITE_SECURE_SETTINGS}; appops set $p SYSTEM_ALERT_WINDOW allow") }
+        runCatching { shell(context, "pm grant $p ${Manifest.permission.WRITE_SECURE_SETTINGS}; appops set $p SYSTEM_ALERT_WINDOW allow; settings put global $ADB_ALLOWED_CONNECTION_TIME 0") }
     }
 
     // libadb ends a finished stream with IOException("Stream closed") instead of -1

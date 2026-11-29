@@ -57,6 +57,13 @@ class ScrcpySession(
 
     private val closed = AtomicBoolean()
 
+    /**
+     * The ADB connection was dropped while [start] ran, which may have succeeded all the same on the new one: the server's
+     * output, and with it [displayId], is then lost. Start another session.
+     */
+    var reconnected = false
+        private set
+
     lateinit var videoInput: InputStream
         private set
     lateinit var audioInput: InputStream
@@ -74,6 +81,7 @@ class ScrcpySession(
     fun start() {
         live += scid
         startReaper(context)
+        val resets = SelfAdb.resets
         try {
             pushServer(context, remotePath)
             val server = track(SelfAdb.open(context, "shell:" + serverCommand(remotePath, args)))
@@ -88,6 +96,8 @@ class ScrcpySession(
             close()
             if (e is InterruptedException) Thread.currentThread().interrupt()
             throw e as? IOException ?: IOException(e)
+        } finally {
+            reconnected = SelfAdb.resets != resets
         }
     }
 

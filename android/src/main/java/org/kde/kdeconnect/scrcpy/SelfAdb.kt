@@ -96,6 +96,11 @@ object SelfAdb {
     @Volatile
     private var manager: Manager? = null
 
+    /** How often a wedged connection was dropped. Whoever held streams across a change has lost them. */
+    @Volatile
+    var resets = 0
+        private set
+
     private fun manager(context: Context): Manager =
         manager ?: synchronized(this) { manager ?: Manager(context.applicationContext).also { manager = it } }
 
@@ -188,7 +193,12 @@ object SelfAdb {
     /** Drops a connection that does not answer: the next call makes a new one. Streams on the old one end. */
     private fun reset(stuck: Manager) {
         Log.w(TAG, "ADB does not answer, reconnecting")
-        synchronized(this) { if (manager === stuck) manager = null }
+        synchronized(this) {
+            if (manager === stuck) {
+                manager = null
+                resets++
+            }
+        }
         thread(isDaemon = true, name = "adb-reset") { runCatching { stuck.disconnect() } } // closing it also frees the hung open
     }
 

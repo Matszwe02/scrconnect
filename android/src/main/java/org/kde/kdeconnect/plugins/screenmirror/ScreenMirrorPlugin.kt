@@ -265,9 +265,8 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         stop(id)
         // A dark phone drops input: wake it so the app is interactive from the start (the wake lock then holds it on)
         if (app && OWN_DISPLAY_POWER && !interactive) wakePhone()
-        val session = ScrcpySession(context, options, audio = audio && !ownAppAudio)
-        try {
-            session.start()
+        val session = try {
+            startSession(options, audio && !ownAppAudio)
         } catch (e: Exception) {
             return status(id, STATE_ERROR, e.message)
         }
@@ -306,7 +305,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
                 relay(AUDIO, id, capture.openInputStream()) { runCatching { capture.close() } }
             }
         }
-        if (app && OWN_DISPLAY_POWER) executor.execute { session.awaitDisplayId()?.takeIf(::displayOff)?.let { wake(id, live) } }
+        if (app && OWN_DISPLAY_POWER) executor.execute { wakeIfDark(id, live) }
         when {
             // Move the task with its state; where that is not possible, start the app there
             handoff -> if (handoffTask != null && Handoff.move(context, handoffTask, session.awaitDisplayId() ?: -1)) {
@@ -316,6 +315,32 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
             }
             notificationId != null -> openNotification(id, live, notificationId, pkg)
             app -> pkg?.let { send(id, ScrcpyControl.startApp(it)) }
+        }
+    }
+
+    /** Starts over where the ADB connection was dropped on the way: see [ScrcpySession.reconnected]. */
+    private fun startSession(options: List<String>, audio: Boolean): ScrcpySession {
+        var retries = START_RETRIES
+        while (true) {
+            val session = ScrcpySession(context, options, audio = audio)
+            val failure = runCatching { session.start() }.exceptionOrNull()
+            if (session.reconnected && retries-- > 0 && !Thread.currentThread().isInterrupted) {
+                Log.w(TAG, "ADB reconnected while a session started, starting it again", failure)
+                session.close()
+                continue
+            }
+            if (failure != null) throw failure
+            return session
+        }
+    }
+
+    /** A new app window's display may turn off only a moment after it appears, when the phone dozes: watch it for a while. */
+    private fun wakeIfDark(id: String, live: Live) {
+        val display = live.session.awaitDisplayId() ?: return
+        repeat(DARK_CHECKS) {
+            if (sessions[id] !== live) return
+            if (displayOff(display)) return wake(id, live)
+            Thread.sleep(DARK_CHECK_MS)
         }
     }
 
@@ -400,5 +425,9 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         private const val TAG = "KDE/ScreenMirror"
 
         private const val WAKE_INTERVAL_MS = 1500L
+
+        private const val START_RETRIES = 2
+        private const val DARK_CHECKS = 15
+        private const val DARK_CHECK_MS = 200L
     }
 }

@@ -7,6 +7,7 @@ package org.kde.kdeconnect.plugins.screenmirror
 
 import android.app.Activity
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -22,6 +23,7 @@ import io.github.muntashirakon.adb.AdbStream
 import java.io.FilterInputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 import org.kde.kdeconnect.NetworkPacket
 import org.kde.kdeconnect.plugins.PluginFactory.LoadablePlugin
 import org.kde.kdeconnect.scrcpy.AppAudioCapture
@@ -49,11 +51,16 @@ import org.kde.kdeconnect_tp.R
  *                     the window: the phone puts a transparent window over the mirrored display and answers mirror.drag.state ready;
  *                     the computer then injects the touch (control) that drags it onto the app below
  *     mirror.drag     {sessionId, action: "cancel"}  the pointer left the window without dropping
+ *     mirror.drag     {sessionId, action: "out"}  the pointer left the window with the button held: if an app is dragging
+ *                     something, answer mirror.drag.state out_ready; the computer then releases the touch, and gets what was
+ *                     dragged as mirror.drag.item. "cancel" withdraws this too.
  *   phone -> computer
  *     mirror.status   {sessionId, state: "needs_setup"|"stopped"|"error"|"screen_off"|"screen_on", message?}
  *     mirror.apps     {apps: [{label, package, system}]}
  *     mirror.icons    {icons: [{package, icon (base64 PNG)}]}
- *     mirror.drag.state {sessionId, state: "ready"|"failed"|"ended", accepted? (ended)}
+ *     mirror.drag.state {sessionId, state: "ready"|"failed"|"ended"|"out_ready"|"out_none"|"out_failed", accepted? (ended)}
+ *     mirror.drag.item {sessionId, index, count, text | filename + payload}  dragged out of an app; sessionId "leap" when Phone
+ *                     Leap's pointer dragged it out, with no mirror window involved
  *     mirror.video / mirror.audio  {sessionId} + endless payload
  */
 @LoadablePlugin
@@ -62,7 +69,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
     override val description: String get() = context.getString(R.string.pref_plugin_screenmirror_desc)
     override val isCompatible: Boolean get() = super.isCompatible && SelfAdb.isSupported()
     override val supportedPacketTypes = arrayOf(APPS_REQUEST, REQUEST, CONTROL, STOP, OPEN, HANDOFF_RETURN, DRAG)
-    override val outgoingPacketTypes = arrayOf(STATUS, APPS, ICONS, VIDEO, AUDIO, DRAG_STATE)
+    override val outgoingPacketTypes = arrayOf(STATUS, APPS, ICONS, VIDEO, AUDIO, DRAG_STATE, DRAG_ITEM)
     override val hasSettings = true
     override val settingsScope = SettingsScope.PER_DEVICE
     override val idKey = "sessionId"
@@ -101,6 +108,8 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
 
     // Lazy: the plugin's context is set after its constructor ran
     private val drags by lazy { DragHandler(context, ::reportDrag) }
+
+    private val catchers = ConcurrentHashMap<String, DragCatcher>()
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -147,8 +156,9 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
     /** Input for a dark app window is dropped; a press wakes it instead. */
     private fun control(id: String, data: ByteArray) {
         val live = sessions[id] ?: return
-        if (!live.app || !OWN_DISPLAY_POWER) return send(id, data)
         val messages = live.controlSplitter.push(data)
+        messages.forEach { watchPress(id, live, it) }
+        if (!live.app || !OWN_DISPLAY_POWER) return messages.forEach { send(id, it) }
         val display = live.session.displayId
         if (!live.controlSplitter.splitting || display == null || !displayOff(display)) return messages.forEach { send(id, it) }
         var pressed = false
@@ -160,6 +170,22 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
             }
         }
         if (pressed) wake(id, live)
+    }
+
+    /** A drag out needs its catcher there before an app starts dragging: see [DragCatcher]. */
+    private fun watchPress(id: String, live: Live, message: ByteArray) {
+        when (ScrcpyControl.touchAction(message)) {
+            ScrcpyControl.ACTION_DOWN -> {
+                catchers.remove(id)?.close()
+                catcher(id, live)?.arm()
+            }
+            ScrcpyControl.ACTION_UP -> catchers[id]?.disarm()
+        }
+    }
+
+    private fun catcher(id: String, live: Live): DragCatcher? {
+        val display = (if (live.app) live.session.displayId else Display.DEFAULT_DISPLAY) ?: return null
+        return DragCatcher(context, display).also { catchers[id] = it }
     }
 
     private fun wake(id: String, live: Live) {
@@ -179,6 +205,8 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
     override fun onDestroy() {
         context.unregisterReceiver(screenReceiver)
         drags.closeAll()
+        catchers.values.forEach { it.close() }
+        catchers.clear()
         sessions.values.forEach { it.close() }
         sessions.clear()
         updateAwake()
@@ -209,7 +237,13 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
     }
 
     private fun drag(id: String, np: NetworkPacket) {
-        if (np.getString("action", "") != "begin") return drags.cancel(id)
+        val action = np.getString("action", "")
+        if (action == "out") return dragOut(id)
+        if (action != "begin") {
+            catchers[id]?.release()
+            return drags.cancel(id)
+        }
+        catchers.remove(id)?.close()
         val live = sessions[id]
         if (live == null) {
             np.payload?.close()
@@ -224,6 +258,35 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
             } finally {
                 np.payload?.close() // whatever the way out: the computer is waiting on it
             }
+        }
+    }
+
+    private fun dragOut(id: String) {
+        drags.cancel(id)
+        val live = sessions[id] ?: return
+        val catcher = catchers[id] ?: catcher(id, live) ?: return reportDrag(id, "out_none", null)
+        catcher.take(object : DragCatcher.Listener {
+            override fun ready() = reportDrag(id, "out_ready", null)
+            override fun none() = reportDrag(id, "out_none", null)
+            override fun lost() = reportDrag(id, "out_failed", null)
+            override fun dropped(clip: ClipData) {
+                // Reading and sending block: not on the main thread
+                thread(name = "drag-out") { sendDragged(id, clip) }
+            }
+        })
+    }
+
+    /** What Phone Leap's pointer dragged out of the phone. Reads and sends: not on the main thread. */
+    fun sendLeapDrag(clip: ClipData) = thread(name = "leap-drag-out") { sendDragged(LEAP_DRAG_ID, clip) }
+
+    private fun sendDragged(id: String, clip: ClipData) {
+        val packets = DragOutContent.packets(context, clip, DRAG_ITEM)
+        if (packets.isEmpty()) return reportDrag(id, "out_failed", null)
+        packets.forEachIndexed { index, packet ->
+            packet["sessionId"] = id
+            packet["index"] = index
+            packet["count"] = packets.size
+            device.sendPacket(packet)
         }
     }
 
@@ -396,6 +459,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
 
     private fun stop(id: String) {
         drags.cancel(id)
+        catchers.remove(id)?.close()
         sessions.remove(id)?.close()
         updateAwake()
     }
@@ -409,6 +473,8 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         private const val HANDOFF_RETURN = "kdeconnect.mirror.handoff.return"
         private const val DRAG = "kdeconnect.mirror.drag"
         private const val DRAG_STATE = "kdeconnect.mirror.drag.state"
+        private const val DRAG_ITEM = "kdeconnect.mirror.drag.item"
+        private const val LEAP_DRAG_ID = "leap"
         private const val HANDOFF_CHECK_MS = 2000L
         private const val PREF_OPEN_ON_PC = "mirror_open_on_pc"
         private const val STATUS = "kdeconnect.mirror.status"

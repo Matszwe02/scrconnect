@@ -12,6 +12,7 @@
 
 #include "applauncherdialog.h"
 #include "dbusinterfaces.h"
+#include "dragcarry.h"
 #include "mirrorwindow.h"
 
 using namespace Qt::StringLiterals;
@@ -32,7 +33,13 @@ int main(int argc, char **argv)
     parser.addOption({u"screen"_s, i18n("Show the whole screen")});
     parser.addOption({u"attach"_s, i18n("Show a session the daemon started"), u"id"_s});
     parser.addOption({u"handoff"_s, i18n("App hand-off: open the window under the pointer at this position and let it follow the pointer"), u"x,y"_s});
+    parser.addOption({u"carry"_s, i18n("Drag the files given as arguments, under the pointer")});
+    parser.addOption({u"carry-text"_s, i18n("Drag the text in this file, under the pointer"), u"file"_s});
     parser.process(app);
+
+    if (parser.isSet(u"carry"_s) || parser.isSet(u"carry-text"_s)) {
+        return carryDrag(parser.positionalArguments(), parser.value(u"carry-text"_s));
+    }
 
     MirrorOptions options{parser.value(u"device"_s), parser.value(u"app"_s), parser.value(u"label"_s), parser.value(u"attach"_s)};
     if (options.deviceId.isEmpty()) {

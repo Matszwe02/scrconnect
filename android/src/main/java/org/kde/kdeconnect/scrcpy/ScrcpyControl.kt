@@ -48,6 +48,9 @@ object ScrcpyControl {
         else -> false
     }
 
+    /** The action of a touch message, null for any other. */
+    fun touchAction(message: ByteArray): Int? = if (message.size > 1 && message[0].toInt() == TYPE_TOUCH) message[1].toInt() else null
+
     /** Null while [data] does not hold the whole message yet, -1 for an unknown type. */
     fun messageLength(data: ByteArray, at: Int): Int? {
         val available = data.size - at

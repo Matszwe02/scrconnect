@@ -20,6 +20,7 @@
 #include "kwinscript.h"
 
 class MirrorDrag;
+class MirrorDragOut;
 
 struct MirrorOptions {
     QString deviceId;
@@ -112,5 +113,6 @@ private:
     bool m_dragArmed = false;
     QTimer m_dragTimer;
     MirrorDrag *m_drag;
+    MirrorDragOut *m_dragOut;
     bool m_sizeLocked = false;
 };

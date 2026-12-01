@@ -110,6 +110,11 @@ class ShellInput(context: Context, private val exitEdge: Int, along: Float, priv
         return null
     }
 
+    /** Moves the pointer along the edge it left through, which never takes it out. */
+    fun nudge(by: Float) {
+        if (exitEdge == LEFT || exitEdge == RIGHT) move(0f, by) else move(by, 0f)
+    }
+
     fun button(code: Int, down: Boolean) {
         val bit = when (code) {
             BTN_LEFT -> ScrcpyControl.BUTTON_PRIMARY

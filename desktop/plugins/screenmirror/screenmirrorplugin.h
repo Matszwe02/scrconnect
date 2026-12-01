@@ -7,6 +7,7 @@
 #pragma once
 
 #include <QHash>
+#include <QMap>
 #include <QVariantMap>
 
 #include <core/kdeconnectplugin.h>
@@ -53,6 +54,11 @@ public:
     Q_SCRIPTABLE bool beginDrag(const QString &sessionId, const QString &kind, const QString &data, const QString &mimeType);
     /** The pointer left the viewer without dropping. */
     Q_SCRIPTABLE void cancelDrag(const QString &sessionId);
+    /**
+     * The pointer left the viewer with the button held. The phone answers with dragStateChanged "out_ready" (release the touch;
+     * dragOutItem then brings what was dragged), "out_none" or "out_failed". cancelDrag withdraws it.
+     */
+    Q_SCRIPTABLE bool beginDragOut(const QString &sessionId);
     /** The screen edge (Qt::Edge) behind which Phone Leap puts the phone, 0 if that plugin is off. */
     Q_SCRIPTABLE int phoneEdge() const;
 
@@ -60,6 +66,8 @@ Q_SIGNALS:
     Q_SCRIPTABLE void statusChanged(const QString &sessionId, const QString &state, const QString &message);
     /** state: "ready" (inject the touch that starts the drag), "failed", "ended" (accepted: an app took the drop). */
     Q_SCRIPTABLE void dragStateChanged(const QString &sessionId, const QString &state, bool accepted);
+    /** Item [index] of [count] dragged out of the phone: kind "text" (data: the text) or "file" (data: a local path). */
+    Q_SCRIPTABLE void dragOutItem(const QString &sessionId, int index, int count, const QString &kind, const QString &data);
     Q_SCRIPTABLE void appsReceived(const QString &json);
     Q_SCRIPTABLE void iconsReceived(const QString &json);
 
@@ -71,8 +79,11 @@ private:
 
     void viewerConnected(const QString &id, QLocalSocket *viewer);
     void destroySession(const QString &id, bool notifyPhone);
+    void receiveDragItem(const QString &id, const NetworkPacket &np);
+    void deliverDragItem(const QString &id, int index, int count, const QString &kind, const QString &data);
     bool launchViewer(const QStringList &arguments);
 
     QHash<QString, Session> m_sessions;
     QHash<QString, QString> m_notificationWindows;
+    QMap<int, QString> m_leapFiles; // dragged out by Phone Leap, until all of them arrived
 };

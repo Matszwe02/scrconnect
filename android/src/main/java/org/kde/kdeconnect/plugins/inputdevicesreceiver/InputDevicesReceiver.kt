@@ -5,6 +5,7 @@
  */
 package org.kde.kdeconnect.plugins.inputdevicesreceiver
 
+import android.content.ClipData
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
@@ -16,6 +17,7 @@ import org.kde.kdeconnect.NetworkPacket
 import org.kde.kdeconnect.plugins.Plugin
 import org.kde.kdeconnect.plugins.PluginFactory.LoadablePlugin
 import org.kde.kdeconnect.plugins.mousereceiver.MouseReceiverPlugin
+import org.kde.kdeconnect.plugins.screenmirror.DragCatcher
 import org.kde.kdeconnect.plugins.screenmirror.ScreenMirrorPlugin
 import org.kde.kdeconnect.scrcpy.SelfAdb
 import org.kde.kdeconnect.scrcpy.ShellBridge
@@ -42,6 +44,15 @@ class InputDevicesReceiverPlugin : Plugin() {
     @Volatile
     var shellInput: ShellInput? = null
         private set
+
+    /** Set while a pointer that left with the button held is checked for a drag: later input is ignored. */
+    @Volatile
+    private var catcher: DragCatcher? = null
+
+    /** There from a press on, for the drag it may start: see [DragCatcher]. */
+    private var armed: DragCatcher? = null
+
+    private var nudge: Runnable? = null
 
     private var lastAlong = 0.5
     private var lastReleaseAt = 0L
@@ -118,6 +129,11 @@ class InputDevicesReceiverPlugin : Plugin() {
 
     @Synchronized
     private fun endShellInput() {
+        stopNudging()
+        catcher?.close()
+        catcher = null
+        armed?.close()
+        armed = null
         shellInput?.end()
         shellInput = null
     }
@@ -142,29 +158,100 @@ class InputDevicesReceiverPlugin : Plugin() {
         return true
     }
 
+    /**
+     * The pointer left with the button held. Either an app drags a file or text, which is then released on a catcher window, so
+     * that nothing happens to it on the phone, and sent to the computer, or it is the app itself that is dragged out.
+     */
+    private fun leaveDragging(input: ShellInput) {
+        val next = armed ?: DragCatcher(context, Display.DEFAULT_DISPLAY)
+        armed = null
+        catcher = next
+        startNudging(input)
+        next.take(object : DragCatcher.Listener {
+            override fun ready() {
+                if (shellInput !== input) return
+                stopNudging()
+                input.move(0f, 0f) // for the drag to find the new window
+                heartbeatHandler.postDelayed({ if (shellInput === input) input.button(ShellInput.BTN_LEFT, false) }, DROP_DELAY_MS)
+                heartbeatHandler.postDelayed({ end(input) }, DROP_TIMEOUT_MS)
+            }
+
+            override fun none() {
+                if (shellInput !== input) return
+                offerHandoff()
+                end(input)
+            }
+
+            override fun dropped(clip: ClipData) {
+                device.getPlugin<ScreenMirrorPlugin>()?.sendLeapDrag(clip)
+                end(input)
+            }
+
+            override fun lost() = end(input)
+        }, LEAP_NO_DRAG_MS)
+    }
+
+    /*
+     * An app starts its drag on a movement of the held pointer, and may not have yet when a quick pointer is already gone
+     * (My Files first shows a menu): keep it moving, back and forth along the edge, until the catcher has its answer.
+     */
+    private fun startNudging(input: ShellInput) {
+        var step = NUDGE_PX
+        val next = object : Runnable {
+            override fun run() {
+                if (shellInput !== input) return
+                input.nudge(step)
+                step = -step
+                heartbeatHandler.postDelayed(this, NUDGE_MS)
+            }
+        }
+        nudge = next
+        heartbeatHandler.postDelayed(next, NUDGE_MS)
+    }
+
+    private fun stopNudging() {
+        nudge?.let(heartbeatHandler::removeCallbacks)
+        nudge = null
+    }
+
+    private fun button(input: ShellInput, code: Int, down: Boolean) {
+        if (code == ShellInput.BTN_LEFT) {
+            armed?.close()
+            armed = if (down) DragCatcher(context, Display.DEFAULT_DISPLAY).also { it.arm() } else null
+        }
+        input.button(code, down)
+    }
+
+    @Synchronized
+    private fun end(input: ShellInput) {
+        if (shellInput === input) endShellInput()
+    }
+
+    // Finding the app takes shell commands, which must not hold up the caller: ScreenMirrorPlugin does it on its own thread
+    private fun offerHandoff() {
+        device.getPlugin<ScreenMirrorPlugin>()?.offerHandoff { packageName, taskId, label ->
+            val packet = NetworkPacket(PACKET_TYPE_SHAREINPUTDEVICES)
+            packet["handoffPackage"] = packageName
+            packet["handoffTaskId"] = taskId
+            packet["handoffLabel"] = label
+            device.sendPacket(packet)
+        }
+    }
+
     private fun handleShellInput(input: ShellInput, np: NetworkPacket) {
+        if (catcher != null) return
         when {
             np.getBoolean("scroll", false) -> input.scroll(
                 np.getDouble("wheelX", np.getDouble("dx", 0.0) * 8).toFloat(),
                 np.getDouble("wheelY", -np.getDouble("dy", 0.0) * 8).toFloat(),
             )
-            np.has("button") -> input.button(np.getInt("button"), np.getBoolean("pressed", true))
+            np.has("button") -> button(input, np.getInt("button"), np.getBoolean("pressed", true))
             np.has("evdev") -> input.evdevKey(np.getInt("evdev"), np.getBoolean("pressed", true))
             np.has("dx") -> input.move(np.getDouble("dx").toFloat(), np.getDouble("dy", 0.0).toFloat())?.let { along ->
                 // Pushed back out through the entry edge: return the pointer at once
                 lastAlong = along.toDouble()
                 release(0, 0, along = lastAlong)
-                // Finding the app takes shell commands, which must not hold up this thread: it handles every packet
-                if (input.dragging) {
-                    device.getPlugin<ScreenMirrorPlugin>()?.offerHandoff { packageName, taskId, label ->
-                        val packet = NetworkPacket(PACKET_TYPE_SHAREINPUTDEVICES)
-                        packet["handoffPackage"] = packageName
-                        packet["handoffTaskId"] = taskId
-                        packet["handoffLabel"] = label
-                        device.sendPacket(packet)
-                    }
-                }
-                endShellInput()
+                if (input.dragging) leaveDragging(input) else endShellInput()
             }
         }
     }
@@ -278,6 +365,11 @@ class InputDevicesReceiverPlugin : Plugin() {
         private const val RECLAIM_AFTER_MS = 1000L
         private const val HEARTBEAT_MS = 1000L
         private const val BRIDGE_TIMEOUT_MS = 8000L
+        private const val DROP_DELAY_MS = 100L
+        private const val DROP_TIMEOUT_MS = 1000L
+        private const val LEAP_NO_DRAG_MS = 800L
+        private const val NUDGE_MS = 60L
+        private const val NUDGE_PX = 12f
 
         private const val PACKET_TYPE_MOUSEPAD_REQUEST = "kdeconnect.mousepad.request"
         private const val PACKET_TYPE_SHAREINPUTDEVICES = "kdeconnect.shareinputdevices"

@@ -7,6 +7,7 @@
 #include "mirrorwindow.h"
 
 #include "mirrordrag.h"
+#include "mirrordragout.h"
 
 #include <KLocalizedString>
 
@@ -27,6 +28,7 @@ namespace
 {
 const QString kService = u"org.kde.kdeconnect"_s;
 const QSize kMinimumSize(200, 200);
+constexpr int kDragOutMargin = 24;
 constexpr int kSnapGuard = 150; // pixels from the phone's edge within which a dragged window cannot tile
 // Qt key -> Android keycode, for the keys that do not produce text
 const QHash<int, int> kKeys = {
@@ -58,6 +60,7 @@ MirrorWindow::MirrorWindow(const MirrorOptions &options)
     , m_plugin(options.deviceId)
     , m_daemonWatcher(kService, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForOwnerChange)
     , m_drag(new MirrorDrag(m_plugin, options.deviceId, this))
+    , m_dragOut(new MirrorDragOut(m_plugin, this))
 {
     // These calls run on the GUI thread: an unresponsive daemon must not freeze the window for the default 25 s each
     m_plugin.setTimeout(3000);
@@ -111,6 +114,11 @@ MirrorWindow::MirrorWindow(const MirrorOptions &options)
     });
     connect(m_drag, &MirrorDrag::touch, this, &MirrorWindow::sendTouch);
     connect(m_drag, &MirrorDrag::message, this, &MirrorWindow::flash);
+    connect(m_dragOut, &MirrorDragOut::touch, this, &MirrorWindow::sendTouch);
+    connect(m_dragOut, &MirrorDragOut::message, this, &MirrorWindow::flash);
+    connect(m_dragOut, &MirrorDragOut::touchTaken, this, [this] {
+        m_touching = false;
+    });
     QDBusConnection::sessionBus().registerObject(u"/MirrorWindow"_s, this, QDBusConnection::ExportScriptableSlots);
 
     connect(&m_plugin, &ScreenMirrorDeviceDbusInterface::statusChanged, this, &MirrorWindow::onStatus);
@@ -410,6 +418,11 @@ void MirrorWindow::mouseButton(QMouseEvent *event, bool down)
     const quint8 action = down ? Scrcpy::Android::ActionDown : Scrcpy::Android::ActionUp;
     if (event->button() == Qt::LeftButton && (down ? pictureRect().contains(event->position()) : m_touching)) {
         m_touching = down;
+        if (down) {
+            m_dragOut->reset();
+        } else if (m_dragOut->release(event->position())) {
+            return;
+        }
         sendTouch(action, event->position());
     } else if (event->button() == Qt::RightButton) {
         send(Scrcpy::backOrScreenOn(action));
@@ -431,11 +444,17 @@ void MirrorWindow::mouseMoveEvent(QMouseEvent *event)
 {
     if (m_touching) {
         sendTouch(Scrcpy::Android::ActionMove, event->position());
+        // A little beyond the window, so that a swipe ending at its edge is not taken for a drag out
+        m_dragOut->move(m_sessionId, event->position(), !QRectF(rect()).adjusted(-kDragOutMargin, -kDragOutMargin, kDragOutMargin, kDragOutMargin).contains(event->position()));
     }
 }
 
 void MirrorWindow::mouseReleaseEvent(QMouseEvent *event)
 {
+    if (event->button() == Qt::LeftButton && !m_touching && m_dragOut->active()) {
+        m_dragOut->release(event->position());
+        return;
+    }
     mouseButton(event, false);
 }
 
@@ -549,6 +568,10 @@ void MirrorWindow::dropEvent(QDropEvent *event)
 
 void MirrorWindow::onDragState(const QString &sessionId, const QString &state, bool accepted)
 {
+    if (state.startsWith("out_"_L1)) {
+        m_dragOut->onState(sessionId, state);
+        return;
+    }
     if (sessionId == m_sessionId) {
         m_drag->onState(state, accepted);
     }

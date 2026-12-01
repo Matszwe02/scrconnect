@@ -25,6 +25,7 @@
     "X-KdeConnect-SupportedPacketType": [
         "kdeconnect.mirror.status",
         "kdeconnect.mirror.drag.state",
+        "kdeconnect.mirror.drag.item",
         "kdeconnect.mirror.apps",
         "kdeconnect.mirror.icons",
         "kdeconnect.mirror.video",

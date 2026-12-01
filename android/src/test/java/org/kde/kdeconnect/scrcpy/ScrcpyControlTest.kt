@@ -45,6 +45,15 @@ class ScrcpyControlTest {
     }
 
     @Test
+    fun tellsTheActionOfTouchMessagesOnly() {
+        Assert.assertEquals(ScrcpyControl.ACTION_DOWN, ScrcpyControl.touchAction(mouse(ScrcpyControl.ACTION_DOWN)))
+        Assert.assertEquals(ScrcpyControl.ACTION_UP, ScrcpyControl.touchAction(mouse(ScrcpyControl.ACTION_UP)))
+        Assert.assertNull(ScrcpyControl.touchAction(ScrcpyControl.keycode(ScrcpyControl.ACTION_DOWN, 29)))
+        Assert.assertNull(ScrcpyControl.touchAction(scroll))
+        Assert.assertNull(ScrcpyControl.touchAction(ByteArray(0)))
+    }
+
+    @Test
     fun knowsTheLengthOfEveryMessageItBuilds() {
         val messages = listOf(
             ScrcpyControl.keycode(ScrcpyControl.ACTION_DOWN, 29),

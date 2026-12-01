@@ -6,16 +6,20 @@
 
 #include "screenmirrorplugin.h"
 
+#include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QLocalSocket>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QUuid>
 
 #include <KPluginFactory>
 
 #include <core/device.h>
+#include <core/filetransferjob.h>
 
 #include "audioplayer.h"
 #include "draglimits.h"
@@ -32,6 +36,7 @@ using namespace Qt::StringLiterals;
 #define PACKET_TYPE_MIRROR_HANDOFF_RETURN u"kdeconnect.mirror.handoff.return"_s
 #define PACKET_TYPE_MIRROR_DRAG u"kdeconnect.mirror.drag"_s
 #define PACKET_TYPE_MIRROR_DRAG_STATE u"kdeconnect.mirror.drag.state"_s
+#define PACKET_TYPE_MIRROR_DRAG_ITEM u"kdeconnect.mirror.drag.item"_s
 #define PACKET_TYPE_MIRROR_STATUS u"kdeconnect.mirror.status"_s
 #define PACKET_TYPE_MIRROR_APPS u"kdeconnect.mirror.apps"_s
 #define PACKET_TYPE_MIRROR_ICONS u"kdeconnect.mirror.icons"_s
@@ -41,6 +46,17 @@ using namespace Qt::StringLiterals;
 K_PLUGIN_CLASS_WITH_JSON(ScreenMirrorPlugin, "kdeconnect_screenmirror.json")
 
 static constexpr qsizetype kMaxControlChunk = 32 * 1024;
+
+namespace
+{
+// Instead of a session id: what Phone Leap's pointer dragged out of the phone, with no mirror window involved
+const QString kLeapDragId = u"leap"_s;
+
+QString dragOutRoot()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + u"/dragout"_s;
+}
+}
 
 ScreenMirrorPlugin::~ScreenMirrorPlugin()
 {
@@ -186,6 +202,83 @@ void ScreenMirrorPlugin::cancelDrag(const QString &sessionId)
     }
 }
 
+bool ScreenMirrorPlugin::beginDragOut(const QString &sessionId)
+{
+    if (!m_sessions.contains(sessionId)) {
+        return false;
+    }
+    NetworkPacket np(PACKET_TYPE_MIRROR_DRAG, {{u"sessionId"_s, sessionId}, {u"action"_s, u"out"_s}});
+    return sendPacket(np);
+}
+
+// Files go to a folder of their own in the cache, where the application they are dropped on can read them for a day. Not the
+// temp folder: inside Flatpak that one is private
+void ScreenMirrorPlugin::receiveDragItem(const QString &id, const NetworkPacket &np)
+{
+    const int index = np.get<int>(u"index"_s);
+    const int count = np.get<int>(u"count"_s);
+    if (np.has(u"text"_s)) {
+        deliverDragItem(id, index, count, u"text"_s, np.get<QString>(u"text"_s).left(DragLimits::MaxText));
+        return;
+    }
+    if (!np.hasPayload() || np.payloadSize() > DragLimits::MaxFileBytes) {
+        Q_EMIT dragStateChanged(id, u"out_failed"_s, false);
+        return;
+    }
+    const QDir root(dragOutRoot());
+    const QDateTime old = QDateTime::currentDateTime().addDays(-1);
+    for (const QFileInfo &entry : root.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot)) {
+        if (entry.lastModified() < old) {
+            entry.isDir() ? QDir(entry.absoluteFilePath()).removeRecursively() : QFile::remove(entry.absoluteFilePath());
+        }
+    }
+    const QString dir = root.filePath(QUuid::createUuid().toString(QUuid::Id128));
+    QString name = QFileInfo(np.get<QString>(u"filename"_s)).fileName();
+    if (name.isEmpty() || name == "."_L1 || name == ".."_L1) {
+        name = u"file"_s;
+    }
+    if (!QDir().mkpath(dir)) {
+        Q_EMIT dragStateChanged(id, u"out_failed"_s, false);
+        return;
+    }
+    const QString path = dir + u"/"_s + name;
+    FileTransferJob *job = np.createPayloadTransferJob(QUrl::fromLocalFile(path));
+    connect(job, &KJob::result, this, [this, id, index, count, path](KJob *job) {
+        if (job->error()) {
+            qCWarning(KDECONNECT_PLUGIN_SCREENMIRROR) << "Receiving what was dragged out of the phone failed:" << job->errorString();
+            Q_EMIT dragStateChanged(id, u"out_failed"_s, false);
+        } else {
+            deliverDragItem(id, index, count, u"file"_s, path);
+        }
+    });
+    job->start();
+}
+
+void ScreenMirrorPlugin::deliverDragItem(const QString &id, int index, int count, const QString &kind, const QString &data)
+{
+    if (id != kLeapDragId) {
+        Q_EMIT dragOutItem(id, index, count, kind, data);
+        return;
+    }
+    if (kind == "text"_L1) {
+        QDir().mkpath(dragOutRoot());
+        QFile file(dragOutRoot() + u"/text-"_s + QUuid::createUuid().toString(QUuid::Id128));
+        if (file.open(QIODevice::WriteOnly) && file.write(data.toUtf8()) >= 0) {
+            file.close();
+            launchViewer({u"--carry-text"_s, file.fileName()});
+        }
+        return;
+    }
+    if (m_leapFiles.contains(index)) {
+        m_leapFiles.clear(); // an earlier drag never got all of its files
+    }
+    m_leapFiles.insert(index, data);
+    if (m_leapFiles.size() >= count) {
+        launchViewer(QStringList{u"--carry"_s, u"--"_s} + m_leapFiles.values());
+        m_leapFiles.clear();
+    }
+}
+
 int ScreenMirrorPlugin::phoneEdge() const
 {
     const KdeConnectPlugin *share = device()->plugin(u"kdeconnect_shareinputdevices"_s);
@@ -230,6 +323,10 @@ void ScreenMirrorPlugin::receivePacket(const NetworkPacket &np)
         }
     } else if (np.type() == PACKET_TYPE_MIRROR_DRAG_STATE) {
         Q_EMIT dragStateChanged(id, np.get<QString>(u"state"_s), np.get<bool>(u"accepted"_s, false));
+    } else if (np.type() == PACKET_TYPE_MIRROR_DRAG_ITEM) {
+        if (s != m_sessions.end() || id == kLeapDragId) {
+            receiveDragItem(id, np);
+        }
     } else if (np.type() == PACKET_TYPE_MIRROR_APPS) {
         Q_EMIT appsReceived(json(u"apps"_s));
     } else if (np.type() == PACKET_TYPE_MIRROR_ICONS) {

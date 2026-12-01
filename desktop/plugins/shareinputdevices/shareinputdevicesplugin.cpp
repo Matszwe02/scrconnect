@@ -6,6 +6,7 @@
 #include "shareinputdevicesplugin.h"
 
 #include "inputcapturesession.h"
+#include "phonedrag.h"
 #include "plugin_shareinputdevices_debug.h"
 #ifdef HAVE_X11_BACKEND
 #include "x11inputcapture.h"
@@ -88,6 +89,11 @@ ShareInputDevicesPlugin::ShareInputDevicesPlugin(QObject *parent, const QVariant
     if (!m_inputCaptureSession) {
         m_inputCaptureSession = new InputCaptureSession(this);
     }
+    m_phoneDrag = new PhoneDrag(device(), this);
+    connect(m_inputCaptureSession, &InputCaptureBackend::dragTaken, m_phoneDrag, &PhoneDrag::take);
+    connect(m_phoneDrag, &PhoneDrag::press, this, [this](bool pressed) {
+        sendInput({{u"button"_s, BTN_LEFT}, {u"pressed"_s, pressed}});
+    });
     connect(m_inputCaptureSession, &InputCaptureBackend::started, this, [this](const QLine &barrier, const QPointF &delta) {
         m_activatedBarrier = barrier;
         m_shellInput = false;
@@ -105,6 +111,9 @@ ShareInputDevicesPlugin::ShareInputDevicesPlugin(QObject *parent, const QVariant
         sendInput({{u"dx"_s, x * m_pointerSpeed}, {u"dy"_s, y * m_pointerSpeed}});
     });
     connect(m_inputCaptureSession, &InputCaptureBackend::mouseButton, this, [this](int button, bool pressed) {
+        if (button == BTN_LEFT && m_phoneDrag->button(pressed)) {
+            return;
+        }
         QVariantMap input;
         if (m_shellInput) {
             input = {{u"button"_s, button}, {u"pressed"_s, pressed}};
@@ -183,6 +192,7 @@ ShareInputDevicesPlugin::ShareInputDevicesPlugin(QObject *parent, const QVariant
 void ShareInputDevicesPlugin::giveBack()
 {
     m_watchdog.stop();
+    m_phoneDrag->leave();
     m_inputCaptureSession->release(QPointF(m_activatedBarrier.p1() + m_activatedBarrier.p2()) / 2);
     m_shellInput = false;
     // Always: the phone may be holding the pointer in a way this computer does not know of
@@ -209,6 +219,7 @@ void ShareInputDevicesPlugin::receivePacket(const NetworkPacket &np)
         m_lastPhonePacket.restart();
         if (np.get<bool>(u"shellInput"_s)) {
             m_shellInput = true;
+            m_phoneDrag->phoneReady();
         }
         if (np.get<QString>(u"reason"_s) == "needs_setup"_L1 && !std::exchange(m_setupNotified, true)) {
             Daemon::instance()->sendSimpleNotification(u"notification"_s,
@@ -221,6 +232,7 @@ void ShareInputDevicesPlugin::receivePacket(const NetworkPacket &np)
         // this computer missed it, and some of that input was merely on its way
         if (np.has(u"releaseDeltax"_s) && m_inputCaptureSession->isActive()) {
             m_shellInput = false;
+            m_phoneDrag->leave();
             QPointF releaseDelta{np.get<double>(u"releaseDeltax"_s), np.get<double>(u"releaseDeltay"_s)};
             if (np.has(u"releaseAlong"_s)) { // this fork's phone app: relative, independent of the screen sizes
                 releaseDelta = QPointF(m_activatedBarrier.p2() - m_activatedBarrier.p1()) * np.get<double>(u"releaseAlong"_s);

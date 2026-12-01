@@ -60,7 +60,8 @@ import org.kde.kdeconnect_tp.R
  *     mirror.icons    {icons: [{package, icon (base64 PNG)}]}
  *     mirror.drag.state {sessionId, state: "ready"|"failed"|"ended"|"out_ready"|"out_none"|"out_failed", accepted? (ended)}
  *     mirror.drag.item {sessionId, index, count, text | filename + payload}  dragged out of an app; sessionId "leap" when Phone
- *                     Leap's pointer dragged it out, with no mirror window involved
+ *                     Leap's pointer dragged it out, with no mirror window involved. mirror.drag and drag.state take it too, for Phone
+ *                     Leap's pointer dragging onto the phone's own screen
  *     mirror.video / mirror.audio  {sessionId} + endless payload
  */
 @LoadablePlugin
@@ -245,15 +246,15 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         }
         catchers.remove(id)?.close()
         val live = sessions[id]
-        if (live == null) {
+        if (live == null && id != LEAP_DRAG_ID) {
             np.payload?.close()
             return
         }
         val generation = drags.next(id)
         executor.execute {
             try {
-                // An app window is a display of its own, and so is where the drop has to happen
-                val display = if (live.app) live.session.awaitDisplayId() else Display.DEFAULT_DISPLAY
+                // An app window is a display of its own, and so is where the drop has to happen; Phone Leap's is the phone's
+                val display = if (live?.app == true) live.session.awaitDisplayId() else Display.DEFAULT_DISPLAY
                 drags.run(id, generation, display, np)
             } finally {
                 np.payload?.close() // whatever the way out: the computer is waiting on it

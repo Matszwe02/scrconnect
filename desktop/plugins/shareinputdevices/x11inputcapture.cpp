@@ -6,6 +6,8 @@
 
 #include "x11inputcapture.h"
 
+#include "x11dragedge.h"
+
 #include <QDBusConnection>
 
 #include <private/qxkbcommon_p.h>
@@ -13,6 +15,7 @@
 #include <xcb/randr.h>
 #include <xcb/xfixes.h>
 #include <xcb/xinput.h>
+#include <xcb/xtest.h>
 #include <xkbcommon/xkbcommon-x11.h>
 
 #include <linux/input-event-codes.h>
@@ -26,6 +29,11 @@ using namespace Qt::StringLiterals;
 namespace
 {
 constexpr double kPushThreshold = 10; // pixels the pointer must be pushed beyond the edge
+constexpr int kStripWidth = 3;
+constexpr int kDragWatchMs = 100;
+constexpr int kGrabRetryMs = 50; // the application has to let go of the pointer after its drag was cancelled
+constexpr int kGrabAttempts = 10;
+constexpr xcb_keycode_t kEscapeKeycode = KEY_ESC + 8;
 
 double fp3232(const xcb_input_fp3232_t &v)
 {
@@ -122,6 +130,18 @@ X11InputCapture::X11InputCapture(QObject *parent)
         xkb_context_unref(context);
     }
 
+    // A drag starts by taking the XDND selection
+    constexpr char selection[] = "XdndSelection";
+    if (const auto atom = reply(xcb_intern_atom_reply(m_connection, xcb_intern_atom(m_connection, false, sizeof(selection) - 1, selection), nullptr))) {
+        m_dragSelection = atom->atom;
+        m_fixesEvent = xcb_get_extension_data(m_connection, &xcb_xfixes_id)->first_event;
+        xcb_xfixes_select_selection_input(m_connection, m_root, m_dragSelection, XCB_XFIXES_SELECTION_EVENT_MASK_SET_SELECTION_OWNER);
+    }
+    m_dragEdge = new X11DragEdge(this);
+    connect(m_dragEdge, &X11DragEdge::held, this, &X11InputCapture::takeDrag);
+    m_dragWatch.setInterval(kDragWatchMs);
+    connect(&m_dragWatch, &QTimer::timeout, this, &X11InputCapture::watchDrag);
+
     m_notifier = std::make_unique<QSocketNotifier>(xcb_get_file_descriptor(m_connection), QSocketNotifier::Read);
     connect(m_notifier.get(), &QSocketNotifier::activated, this, &X11InputCapture::readEvents);
     m_lastRelease.start();
@@ -208,6 +228,12 @@ void X11InputCapture::readEvents()
         const auto ge = reinterpret_cast<xcb_ge_generic_event_t *>(event);
         if (m_randrEvent && (event->response_type & 0x7f) == m_randrEvent + XCB_RANDR_SCREEN_CHANGE_NOTIFY) {
             rebuildBarriers();
+        } else if (m_fixesEvent && (event->response_type & 0x7f) == m_fixesEvent + XCB_XFIXES_SELECTION_NOTIFY) {
+            const auto notify = reinterpret_cast<xcb_xfixes_selection_notify_event_t *>(event);
+            if (notify->selection == m_dragSelection && notify->owner && !m_active) {
+                m_dragWatch.start();
+                watchDrag();
+            }
         } else if ((event->response_type & 0x7f) != XCB_GE_GENERIC || ge->extension != m_xiOpcode) {
         } else if (ge->event_type == XCB_INPUT_BARRIER_HIT) {
             barrierHit(event);
@@ -270,7 +296,63 @@ void X11InputCapture::barrierHit(xcb_generic_event_t *event)
     }
 }
 
-void X11InputCapture::activate(const QPointF &position)
+// Strips along the barriers for as long as the button that drags is held
+void X11InputCapture::watchDrag()
+{
+    const auto pointer = reply(xcb_query_pointer_reply(m_connection, xcb_query_pointer(m_connection, m_root), nullptr));
+    if (!pointer || !(pointer->mask & XCB_BUTTON_MASK_1) || m_active) {
+        m_dragWatch.stop();
+        m_dragEdge->hide();
+        return;
+    }
+    if (m_dragEdge->isShown()) {
+        return;
+    }
+    QList<QRect> strips;
+    for (const Barrier &barrier : std::as_const(m_barriers)) {
+        const QPoint from = barrier.line.p1();
+        const int length = barrier.line.dx() + barrier.line.dy();
+        strips << (m_edge == Qt::LeftEdge         ? QRect(from.x(), from.y(), kStripWidth, length)
+                       : m_edge == Qt::RightEdge ? QRect(from.x() - kStripWidth, from.y(), kStripWidth, length)
+                       : m_edge == Qt::TopEdge   ? QRect(from.x(), from.y(), length, kStripWidth)
+                                                 : QRect(from.x(), from.y() - kStripWidth, length, kStripWidth));
+    }
+    m_dragEdge->show(strips);
+}
+
+void X11InputCapture::takeDrag(int barrier, const QPoint &position, const QStringList &files, const QString &text)
+{
+    if (m_active || barrier >= m_barriers.size()) {
+        return;
+    }
+    m_crossed = m_barriers.at(barrier);
+    m_dragWatch.stop();
+    // Cancelled rather than dropped: the application keeps what it dragged
+    xcb_test_fake_input(m_connection, XCB_KEY_PRESS, kEscapeKeycode, XCB_CURRENT_TIME, XCB_NONE, 0, 0, 0);
+    xcb_test_fake_input(m_connection, XCB_KEY_RELEASE, kEscapeKeycode, XCB_CURRENT_TIME, XCB_NONE, 0, 0, 0);
+    xcb_flush(m_connection);
+    QTimer::singleShot(kGrabRetryMs, this, [this, position, files, text] {
+        m_dragEdge->hide();
+        activateForDrag(position, files, text, kGrabAttempts);
+    });
+}
+
+void X11InputCapture::activateForDrag(const QPoint &position, const QStringList &files, const QString &text, int attempts)
+{
+    const auto pointer = reply(xcb_query_pointer_reply(m_connection, xcb_query_pointer(m_connection, m_root), nullptr));
+    if (m_active || !pointer || !(pointer->mask & XCB_BUTTON_MASK_1)) {
+        return; // released meanwhile: there is nothing to carry over
+    }
+    if (activate(position)) {
+        Q_EMIT dragTaken(files, text);
+    } else if (attempts > 1) {
+        QTimer::singleShot(kGrabRetryMs, this, [this, position, files, text, attempts] {
+            activateForDrag(position, files, text, attempts - 1);
+        });
+    }
+}
+
+bool X11InputCapture::activate(const QPointF &position)
 {
     xcb_map_window(m_connection, m_grabWindow);
     const auto pointer = reply(xcb_grab_pointer_reply(
@@ -282,7 +364,7 @@ void X11InputCapture::activate(const QPointF &position)
     m_active = true;
     if (!pointer || pointer->status != XCB_GRAB_STATUS_SUCCESS || !keyboard || keyboard->status != XCB_GRAB_STATUS_SUCCESS) {
         deactivate();
-        return;
+        return false;
     }
     xcb_xfixes_hide_cursor(m_connection, m_root);
     if (m_keymap) {
@@ -291,6 +373,7 @@ void X11InputCapture::activate(const QPointF &position)
     }
     selectEvents(true);
     Q_EMIT started(m_crossed.line, position - m_crossed.line.p1());
+    return true;
 }
 
 void X11InputCapture::deactivate()

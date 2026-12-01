@@ -49,7 +49,7 @@ static constexpr qsizetype kMaxControlChunk = 32 * 1024;
 
 namespace
 {
-// Instead of a session id: what Phone Leap's pointer dragged out of the phone, with no mirror window involved
+// Instead of a session id: what Phone Leap's pointer drags from or onto the phone, with no mirror window involved
 const QString kLeapDragId = u"leap"_s;
 
 QString dragOutRoot()
@@ -174,7 +174,7 @@ void ScreenMirrorPlugin::returnToPhone(const QString &sessionId)
 
 bool ScreenMirrorPlugin::beginDrag(const QString &sessionId, const QString &kind, const QString &data, const QString &mimeType)
 {
-    if (!m_sessions.contains(sessionId)) {
+    if (!m_sessions.contains(sessionId) && sessionId != kLeapDragId) {
         return false;
     }
     NetworkPacket np(PACKET_TYPE_MIRROR_DRAG, {{u"sessionId"_s, sessionId}, {u"action"_s, u"begin"_s}, {u"kind"_s, kind}});
@@ -196,7 +196,7 @@ bool ScreenMirrorPlugin::beginDrag(const QString &sessionId, const QString &kind
 
 void ScreenMirrorPlugin::cancelDrag(const QString &sessionId)
 {
-    if (m_sessions.contains(sessionId)) {
+    if (m_sessions.contains(sessionId) || sessionId == kLeapDragId) {
         NetworkPacket np(PACKET_TYPE_MIRROR_DRAG, {{u"sessionId"_s, sessionId}, {u"action"_s, u"cancel"_s}});
         sendPacket(np);
     }

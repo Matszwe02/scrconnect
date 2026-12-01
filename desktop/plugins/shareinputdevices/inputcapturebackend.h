@@ -9,6 +9,7 @@
 #include <QLine>
 #include <QObject>
 #include <QPointF>
+#include <QStringList>
 
 /**
  * Captures this computer's mouse and keyboard when the pointer is pushed against a screen edge: the InputCapture portal
@@ -29,6 +30,8 @@ public:
 Q_SIGNALS:
     /** The pointer left through [barrier]; [delta] is where, relative to its first point. */
     void started(const QLine &barrier, const QPointF &delta);
+    /** Right after started(): the pointer left while dragging local [files], or else [text] (X11 only). */
+    void dragTaken(const QStringList &files, const QString &text);
     void mouseMove(double dx, double dy);
     /** [button]: Linux button code (BTN_LEFT...) */
     void mouseButton(int button, bool pressed);

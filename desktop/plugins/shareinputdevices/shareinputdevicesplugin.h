@@ -15,6 +15,7 @@
 #include <core/kdeconnectplugin.h>
 
 class InputCaptureBackend;
+class PhoneDrag;
 class QScreen;
 
 class ShareInputDevicesPlugin : public KdeConnectPlugin
@@ -32,6 +33,7 @@ private:
     /** Takes the pointer and keyboard back from the phone, whatever it is doing. */
     void giveBack();
     InputCaptureBackend *m_inputCaptureSession = nullptr;
+    PhoneDrag *m_phoneDrag = nullptr;
     QLine m_activatedBarrier;
     QPointF m_lastReleasePosition;
     bool m_shellInput = false; // the phone injects through the shell: it understands exact buttons and key codes

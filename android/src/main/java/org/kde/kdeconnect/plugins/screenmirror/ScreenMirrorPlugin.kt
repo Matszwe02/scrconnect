@@ -428,10 +428,10 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         if (!NotificationOpener.open(context, notificationId, display) && pkg != null) send(id, ScrcpyControl.startApp(pkg))
     }
 
-    /** Phone Leap's pointer left the phone with the button held: passes the app in front to [offer] (package, task, label). */
-    fun offerHandoff(offer: (String, Int, String) -> Unit) = runCatching {
+    /** Phone Leap's pointer left the phone with the button held: passes the app in front to [offer] (package, task, label), or calls [onNone] when there is none. */
+    fun offerHandoff(onNone: () -> Unit, offer: (String, Int, String) -> Unit) = runCatching {
         executor.execute {
-            val task = Handoff.foreground(context) ?: return@execute
+            val task = Handoff.foreground(context) ?: return@execute onNone()
             lastForeground = task
             val label = runCatching {
                 context.packageManager.run { getApplicationLabel(getApplicationInfo(task.packageName, 0)).toString() }

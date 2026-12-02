@@ -240,6 +240,19 @@ void ShareInputDevicesPlugin::receivePacket(const NetworkPacket &np)
             m_lastReleasePosition = m_activatedBarrier.p1() + releaseDelta;
             m_inputCaptureSession->release(m_lastReleasePosition);
         }
+        // Left with the button held and no drag of an app's content going on: the app is probably dragged out. Its window is
+        // there from the first frame, blank until the phone has found the app, which takes a while.
+        if (np.has(u"handoffGhost"_s)) {
+            if (KdeConnectPlugin *mirror = device()->plugin(u"kdeconnect_screenmirror"_s)) {
+                QMetaObject::invokeMethod(mirror, "prepareHandoffWindow", Q_ARG(int, int(m_lastReleasePosition.x())), Q_ARG(int, int(m_lastReleasePosition.y())));
+            }
+        }
+        // Dragged out, but nothing of an app to come along (or something else: files, text)
+        if (np.has(u"handoffNone"_s)) {
+            if (KdeConnectPlugin *mirror = device()->plugin(u"kdeconnect_screenmirror"_s)) {
+                QMetaObject::invokeMethod(mirror, "cancelHandoffWindow");
+            }
+        }
         // Dragged out of the phone: its app in front comes along as a window (screen mirroring). The phone sends this
         // after the release, once it found the app.
         if (KdeConnectPlugin *mirror = device()->plugin(u"kdeconnect_screenmirror"_s); mirror && np.has(u"handoffPackage"_s)) {

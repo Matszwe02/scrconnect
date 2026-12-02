@@ -6,6 +6,10 @@
 
 #include "screenmirrorplugin.h"
 
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -14,6 +18,7 @@
 #include <QLocalSocket>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUuid>
 
 #include <KPluginFactory>
@@ -155,8 +160,46 @@ void ScreenMirrorPlugin::openNotification(const QString &notificationId, const Q
     }
 }
 
+void ScreenMirrorPlugin::prepareHandoffWindow(int x, int y)
+{
+    if (!m_ghostToken.isEmpty()) {
+        return;
+    }
+    const QString token = QUuid::createUuid().toString(QUuid::Id128);
+    if (launchViewer({u"--ghost"_s, token, u"--handoff"_s, u"%1,%2"_s.arg(x).arg(y)})) {
+        m_ghostToken = token; // the window closes by itself if nobody ever attaches to it
+    }
+}
+
+void ScreenMirrorPlugin::cancelHandoffWindow()
+{
+    if (const QString token = std::exchange(m_ghostToken, {}); !token.isEmpty()) {
+        callGhost(token, u"dismiss"_s, {}, 3);
+    }
+}
+
+void ScreenMirrorPlugin::callGhost(const QString &token, const QString &method, const QVariantList &arguments, int attemptsLeft)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(u"org.kde.kdeconnect.mirror.ghost"_s + token, u"/MirrorWindow"_s, u"org.kde.kdeconnect.mirror.window"_s, method);
+    call.setArguments(arguments);
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, token, method, arguments, attemptsLeft] {
+        watcher->deleteLater();
+        if (watcher->isError() && attemptsLeft > 0) { // the viewer is not up yet
+            QTimer::singleShot(100, this, [=, this] {
+                callGhost(token, method, arguments, attemptsLeft - 1);
+            });
+        }
+    });
+}
+
 void ScreenMirrorPlugin::openHandoffWindow(const QString &packageName, const QString &label, int taskId, int x, int y)
 {
+    if (const QString token = std::exchange(m_ghostToken, {}); !token.isEmpty()) {
+        const QString id = startSession(u"app"_s, packageName, {{u"handoff"_s, true}, {u"handoffTaskId"_s, taskId}});
+        callGhost(token, id.isEmpty() ? u"dismiss"_s : u"attach"_s, id.isEmpty() ? QVariantList() : QVariantList{id, packageName, label});
+        return;
+    }
     const QString id = startSession(u"app"_s, packageName, {{u"handoff"_s, true}, {u"handoffTaskId"_s, taskId}});
     if (!id.isEmpty() && !launchViewer({u"--attach"_s, id, u"--app"_s, packageName, u"--label"_s, label, u"--handoff"_s, u"%1,%2"_s.arg(x).arg(y)})) {
         destroySession(id, true);

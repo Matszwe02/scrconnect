@@ -57,7 +57,10 @@ class DragCatcher(context: Context, private val displayId: Int) {
     private var closed = false
     private var window: Window? = null
     private var listener: Listener? = null
-    private var started = false
+    /** An app has started a drag that this window knows of. */
+    @Volatile
+    var started = false
+        private set
 
     private class Window(val manager: WindowManager, val view: View, val layout: WindowManager.LayoutParams)
 

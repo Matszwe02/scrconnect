@@ -29,6 +29,7 @@ namespace
 const QString kService = u"org.kde.kdeconnect"_s;
 const QSize kMinimumSize(200, 200);
 constexpr int kDragOutMargin = 24;
+constexpr int kGhostLifetimeMs = 15000;
 constexpr int kSnapGuard = 150; // pixels from the phone's edge within which a dragged window cannot tile
 // Qt key -> Android keycode, for the keys that do not produce text
 const QHash<int, int> kKeys = {
@@ -120,6 +121,12 @@ MirrorWindow::MirrorWindow(const MirrorOptions &options)
         m_touching = false;
     });
     QDBusConnection::sessionBus().registerObject(u"/MirrorWindow"_s, this, QDBusConnection::ExportScriptableSlots);
+    if (isGhost()) {
+        QDBusConnection::sessionBus().registerService(ghostService(options.ghostToken));
+        m_ghostTimer.setSingleShot(true);
+        connect(&m_ghostTimer, &QTimer::timeout, this, &MirrorWindow::dismiss);
+        m_ghostTimer.start(kGhostLifetimeMs);
+    }
 
     connect(&m_plugin, &ScreenMirrorDeviceDbusInterface::statusChanged, this, &MirrorWindow::onStatus);
     connect(&m_plugin, &ScreenMirrorDeviceDbusInterface::dragStateChanged, this, &MirrorWindow::onDragState);
@@ -147,6 +154,9 @@ void MirrorWindow::start()
             m_hint = i18n("On this desktop, Alt+P sends the app back to the phone (or Ctrl+right click, Move to the phone).");
             m_hintTimer.start(8000);
         }
+    }
+    if (isGhost()) {
+        return; // blank, and following the pointer, until attach()
     }
     m_screenOff = m_plugin.screenOffDefault(appMode() ? u"app"_s : u"screen"_s).value();
     if (!m_options.attachSession.isEmpty()) {
@@ -208,8 +218,38 @@ void MirrorWindow::onStatus(const QString &sessionId, const QString &state, cons
     }
 }
 
+QString MirrorWindow::ghostService(const QString &token)
+{
+    return u"org.kde.kdeconnect.mirror.ghost"_s + token;
+}
+
+void MirrorWindow::attach(const QString &sessionId, const QString &packageName, const QString &label)
+{
+    if (!isGhost()) {
+        return;
+    }
+    m_ghostTimer.stop();
+    QDBusConnection::sessionBus().unregisterService(ghostService(m_options.ghostToken));
+    m_options.ghostToken.clear();
+    m_options.packageName = packageName;
+    m_options.label = label;
+    m_options.attachSession = sessionId;
+    setWindowTitle(label.isEmpty() ? i18n("Phone") : label);
+    start();
+}
+
+void MirrorWindow::dismiss()
+{
+    if (isGhost()) {
+        close();
+    }
+}
+
 void MirrorWindow::returnToPhone()
 {
+    if (isGhost()) {
+        return;
+    }
     if (!m_sessionId.isEmpty()) {
         m_plugin.returnToPhone(std::exchange(m_sessionId, {}));
     }

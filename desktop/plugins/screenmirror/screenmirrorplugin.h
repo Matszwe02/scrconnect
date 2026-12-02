@@ -45,6 +45,12 @@ public:
     Q_SCRIPTABLE void openNotification(const QString &notificationId, const QString &packageName);
     /** An app dragged out of the phone with Phone Leap: opens it in a window that follows the pointer. */
     Q_INVOKABLE void openHandoffWindow(const QString &packageName, const QString &label, int taskId, int x, int y);
+    /**
+     * The pointer left the phone with the button held, and an app may follow: shows a blank window under the pointer at once,
+     * which openHandoffWindow then fills. cancelHandoffWindow closes it when no app comes.
+     */
+    Q_INVOKABLE void prepareHandoffWindow(int x, int y);
+    Q_INVOKABLE void cancelHandoffWindow();
     Q_SCRIPTABLE void returnToPhone(const QString &sessionId);
 
     /**
@@ -82,8 +88,11 @@ private:
     void receiveDragItem(const QString &id, const NetworkPacket &np);
     void deliverDragItem(const QString &id, int index, int count, const QString &kind, const QString &data);
     bool launchViewer(const QStringList &arguments);
+    /** Calls a ghost window, which may still be starting: tries again for a while. */
+    void callGhost(const QString &token, const QString &method, const QVariantList &arguments, int attemptsLeft = 40);
 
     QHash<QString, Session> m_sessions;
     QHash<QString, QString> m_notificationWindows;
+    QString m_ghostToken; // the blank hand-off window waiting for its app
     QMap<int, QString> m_leapFiles; // dragged out by Phone Leap, until all of them arrived
 };

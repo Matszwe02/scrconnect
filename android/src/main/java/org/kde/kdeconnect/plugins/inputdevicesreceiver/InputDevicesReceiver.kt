@@ -166,10 +166,15 @@ class InputDevicesReceiverPlugin : Plugin() {
         val next = armed ?: DragCatcher(context, Display.DEFAULT_DISPLAY)
         armed = null
         catcher = next
+        // No app has started a drag by now: most likely the app itself is dragged out, and the computer may show its window already
+        if (!next.started) {
+            device.sendPacket(NetworkPacket(PACKET_TYPE_SHAREINPUTDEVICES).apply { this["handoffGhost"] = true })
+        }
         startNudging(input)
         next.take(object : DragCatcher.Listener {
             override fun ready() {
                 if (shellInput !== input) return
+                declineHandoff()
                 stopNudging()
                 input.move(0f, 0f) // for the drag to find the new window
                 heartbeatHandler.postDelayed({ if (shellInput === input) input.button(ShellInput.BTN_LEFT, false) }, DROP_DELAY_MS)
@@ -183,11 +188,15 @@ class InputDevicesReceiverPlugin : Plugin() {
             }
 
             override fun dropped(clip: ClipData) {
+                declineHandoff()
                 device.getPlugin<ScreenMirrorPlugin>()?.sendLeapDrag(clip)
                 end(input)
             }
 
-            override fun lost() = end(input)
+            override fun lost() {
+                declineHandoff()
+                end(input)
+            }
         }, LEAP_NO_DRAG_MS)
     }
 
@@ -229,13 +238,18 @@ class InputDevicesReceiverPlugin : Plugin() {
 
     // Finding the app takes shell commands, which must not hold up the caller: ScreenMirrorPlugin does it on its own thread
     private fun offerHandoff() {
-        device.getPlugin<ScreenMirrorPlugin>()?.offerHandoff { packageName, taskId, label ->
+        device.getPlugin<ScreenMirrorPlugin>()?.offerHandoff(onNone = ::declineHandoff) { packageName, taskId, label ->
             val packet = NetworkPacket(PACKET_TYPE_SHAREINPUTDEVICES)
             packet["handoffPackage"] = packageName
             packet["handoffTaskId"] = taskId
             packet["handoffLabel"] = label
             device.sendPacket(packet)
         }
+    }
+
+    // The computer has put up a blank window for the app that was to come: it can go
+    private fun declineHandoff() {
+        device.sendPacket(NetworkPacket(PACKET_TYPE_SHAREINPUTDEVICES).apply { this["handoffNone"] = true })
     }
 
     private fun handleShellInput(input: ShellInput, np: NetworkPacket) {

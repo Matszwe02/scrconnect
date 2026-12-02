@@ -33,6 +33,7 @@ int main(int argc, char **argv)
     parser.addOption({u"screen"_s, i18n("Show the whole screen")});
     parser.addOption({u"attach"_s, i18n("Show a session the daemon started"), u"id"_s});
     parser.addOption({u"handoff"_s, i18n("App hand-off: open the window under the pointer at this position and let it follow the pointer"), u"x,y"_s});
+    parser.addOption({u"ghost"_s, i18n("With --handoff: show a blank window right away; the app is attached to it over D-Bus"), u"token"_s});
     parser.addOption({u"carry"_s, i18n("Drag the files given as arguments, under the pointer")});
     parser.addOption({u"carry-text"_s, i18n("Drag the text in this file, under the pointer"), u"file"_s});
     parser.process(app);
@@ -51,7 +52,8 @@ int main(int argc, char **argv)
         }
         options.deviceId = devices.value().constFirst();
     }
-    if (options.packageName.isEmpty() && !parser.isSet(u"screen"_s)) {
+    options.ghostToken = parser.value(u"ghost"_s);
+    if (options.packageName.isEmpty() && options.ghostToken.isEmpty() && !parser.isSet(u"screen"_s)) {
         AppLauncherDialog picker(options.deviceId);
         if (picker.exec() != QDialog::Accepted || picker.package().isEmpty()) {
             return 0;

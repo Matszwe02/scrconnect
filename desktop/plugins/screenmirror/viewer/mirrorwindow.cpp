@@ -215,6 +215,10 @@ void MirrorWindow::onStatus(const QString &sessionId, const QString &state, cons
     } else if (state == "error"_L1) {
         m_sessionId.clear();
         endSession(i18n("The phone reported an error:\n%1", message));
+    } else if (state == "moved_to_phone"_L1) {
+        // The app was opened on the phone, and left this window's display: nothing would show here any more. Closing stops the
+        // session, which the phone kept going until now
+        close();
     }
 }
 

@@ -23,6 +23,7 @@ import io.github.muntashirakon.adb.AdbStream
 import java.io.FilterInputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import org.kde.kdeconnect.NetworkPacket
 import org.kde.kdeconnect.plugins.PluginFactory.LoadablePlugin
@@ -55,7 +56,10 @@ import org.kde.kdeconnect_tp.R
  *                     something, answer mirror.drag.state out_ready; the computer then releases the touch, and gets what was
  *                     dragged as mirror.drag.item. "cancel" withdraws this too.
  *   phone -> computer
- *     mirror.status   {sessionId, state: "needs_setup"|"stopped"|"error"|"screen_off"|"screen_on", message?}
+ *     mirror.status   {sessionId, state: "needs_setup"|"stopped"|"error"|"screen_off"|"screen_on"|"moved_to_phone", message?}
+ *                     moved_to_phone: the window's app was opened on the phone, which took it off the window's display: the
+ *                     window closes, and stops the session the usual way (the session goes on until then, so that the stream
+ *                     cannot end before the window got this, and show that mirroring ended)
  *     mirror.apps     {apps: [{label, package, system}]}
  *     mirror.icons    {icons: [{package, icon (base64 PNG)}]}
  *     mirror.drag.state {sessionId, state: "ready"|"failed"|"ended"|"out_ready"|"out_none"|"out_failed", accepted? (ended)}
@@ -92,6 +96,14 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         @Volatile
         var lastWake = 0L
 
+        /** The task last seen in front on the window's display. */
+        @Volatile
+        var shown: Handoff.Task? = null
+
+        /** Reported as moved to the phone's screen: the computer stops the session. */
+        @Volatile
+        var moved = false
+
         val controlSplitter = ControlSplitter()
 
         fun close() {
@@ -111,6 +123,8 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
     private val drags by lazy { DragHandler(context, ::reportDrag) }
 
     private val catchers = ConcurrentHashMap<String, DragCatcher>()
+
+    private val watchingApps = AtomicBoolean()
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -338,6 +352,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         val live = Live(session, pkg, handoffTask, app)
         sessions[id] = live
         updateAwake()
+        if (app) watchApps()
         // The server turns the screen on as it starts: turn it off once the video flows
         val screenOff = keepDark || (np.getBoolean("screenOff", false) && interactive)
         val video = object : FilterInputStream(session.videoInput) {
@@ -405,6 +420,67 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
             if (sessions[id] !== live) return
             if (displayOff(display)) return wake(id, live)
             Thread.sleep(DARK_CHECK_MS)
+        }
+    }
+
+    /**
+     * Opening a window's app on the phone (launcher, recents, a notification) moves its task to the phone's screen, and the
+     * window's display is left empty and black: end the session then, which closes the window. Android tells only system
+     * apps about task changes, so the task list is polled while there are app windows.
+     */
+    private fun watchApps() {
+        if (!watchingApps.compareAndSet(false, true)) return
+        val started = runCatching {
+            executor.execute {
+                try {
+                    while (sessions.values.any { it.app }) {
+                        Thread.sleep(MOVED_CHECK_MS)
+                        checkMovedToPhone()
+                    }
+                } catch (_: InterruptedException) {
+                    return@execute // the plugin is going away
+                } finally {
+                    watchingApps.set(false)
+                }
+                // A window may have opened after the last look
+                if (sessions.values.any { it.app }) watchApps()
+            }
+        }
+        if (started.isFailure) watchingApps.set(false)
+    }
+
+    private fun checkMovedToPhone() {
+        val apps = sessions.filterValues { it.app && !it.moved && it.session.displayId != null }
+        if (apps.isEmpty()) return
+        val stacks = Handoff.stacks(context) ?: return // no answer: nothing is known to have moved
+        for ((id, live) in apps) {
+            val display = live.session.displayId ?: continue
+            val top = Handoff.top(context, stacks, display)
+            if (top != null) {
+                live.shown = top
+                continue
+            }
+            // Gone from the window's display: closed (the window stays, to start it again), or moved to the phone's screen
+            val shown = live.shown ?: continue
+            if (Handoff.displayOf(stacks, shown.id) != Display.DEFAULT_DISPLAY || sessions[id] !== live) continue
+            Log.i(TAG, "${shown.packageName} (task ${shown.id}) went from app window $id to the phone's screen, closing the window")
+            live.moved = true
+            status(id, STATE_MOVED_TO_PHONE)
+            stopUnlessStopped(id, live)
+        }
+    }
+
+    /** A computer that does not know moved_to_phone (an older version) leaves the session running: stop it here then. */
+    private fun stopUnlessStopped(id: String, live: Live) = runCatching {
+        executor.execute {
+            try {
+                Thread.sleep(MOVED_STOP_MS)
+            } catch (_: InterruptedException) {
+                return@execute
+            }
+            if (sessions[id] !== live) return@execute
+            stop(id)
+            status(id, STATE_STOPPED)
         }
     }
 
@@ -485,6 +561,9 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         private const val AUDIO = "kdeconnect.mirror.audio"
         private const val STATE_SCREEN_OFF = "screen_off"
         private const val STATE_SCREEN_ON = "screen_on"
+        private const val STATE_MOVED_TO_PHONE = "moved_to_phone"
+        private const val MOVED_CHECK_MS = 1000L
+        private const val MOVED_STOP_MS = 5000L
 
         /** scrcpy puts virtual displays in their own display group, with their own power state, from Android 13. */
         private val OWN_DISPLAY_POWER = Build.VERSION.SDK_INT >= 33

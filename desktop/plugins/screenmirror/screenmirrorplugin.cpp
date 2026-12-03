@@ -361,7 +361,8 @@ void ScreenMirrorPlugin::receivePacket(const NetworkPacket &np)
     if (np.type() == PACKET_TYPE_MIRROR_STATUS) {
         const QString state = np.get<QString>(u"state"_s);
         Q_EMIT statusChanged(id, state, np.get<QString>(u"message"_s));
-        if (s != m_sessions.end() && !state.startsWith("screen_"_L1)) {
+        // moved_to_phone: the session goes on until the viewer stops it, so that it does not show mirroring ended first
+        if (s != m_sessions.end() && !state.startsWith("screen_"_L1) && state != "moved_to_phone"_L1) {
             destroySession(id, false);
         }
     } else if (np.type() == PACKET_TYPE_MIRROR_DRAG_STATE) {

@@ -11,7 +11,8 @@ RUN apt-get update \
  && printf 'Package: *\nPin: origin archive.neon.kde.org\nPin-Priority: 900\n' > /etc/apt/preferences.d/neon \
  && apt-get update \
  && apt-get build-dep -y -o Acquire::Retries=5 kdeconnect \
- && apt-get install -y -o Acquire::Retries=5 libavcodec-dev libavutil-dev libswscale-dev qt6-base-private-dev libkf6i18n-dev \
+ && apt-get install -y -o Acquire::Retries=5 libavcodec-dev libavutil-dev libswscale-dev qt6-base-private-dev libkf6i18n-dev libssl-dev \
       libpipewire-0.3-dev libpipewire-0.3-modules libspa-0.2-dev \
       libxcb1-dev libxcb-xfixes0-dev libxcb-xinput-dev libxcb-randr0-dev libxkbcommon-x11-dev \
+      libsm-dev libice-dev libxcb-xtest0-dev \
  && rm -rf /var/lib/apt/lists/*

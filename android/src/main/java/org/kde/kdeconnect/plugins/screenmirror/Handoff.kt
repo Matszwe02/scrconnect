@@ -23,6 +23,7 @@ object Handoff {
     private val TOP_ACTIVITY = Regex("topActivity=ComponentInfo\\{([^}]+)\\}")
     private val RESUMED = Regex("ResumedActivity.*ActivityRecord\\{\\S+ u\\d+ (([A-Za-z][\\w.]*)/[\\w.$]+) t(\\d+)")
     private val COMPONENT = Regex("[A-Za-z][\\w.]*/[\\w.$]+")
+    private val DISPLAY = Regex("displayId=(\\d+)")
 
     // The ADB library sometimes loses a short command's reply: the second try nearly always gets it
     private fun shell(context: Context, command: String): String? {
@@ -37,9 +38,14 @@ object Handoff {
             ?.activityInfo?.packageName,
     )
 
-    fun top(context: Context, displayId: Int): Task? {
+    /** The output of `cmd activity stack list`, null when there is no answer. */
+    fun stacks(context: Context): String? = shell(context, "cmd activity stack list")
+
+    fun top(context: Context, displayId: Int): Task? = top(context, stacks(context).orEmpty(), displayId)
+
+    fun top(context: Context, stacks: String, displayId: Int): Task? {
         val skip = skipped(context)
-        for (stack in shell(context, "cmd activity stack list").orEmpty().split(STACK)) {
+        for (stack in stacks.split(STACK)) {
             if (!stack.lineSequence().first().contains("displayId=$displayId ") || "visible=true" !in stack) continue
             if ("mActivityType=home" in stack || "mActivityType=recents" in stack) continue
             val task = TASK.find(stack) ?: continue
@@ -47,6 +53,13 @@ object Handoff {
             return Task(task.groupValues[2], task.groupValues[1].toInt(), TOP_ACTIVITY.find(stack)?.groupValues?.get(1))
         }
         return null
+    }
+
+    /** The display that shows the task, in an output of [stacks]; null when the task is not there. */
+    fun displayOf(stacks: String, taskId: Int): Int? {
+        val task = Regex("(?m)^\\s*taskId=$taskId:")
+        val stack = stacks.split(STACK).firstOrNull { task.containsMatchIn(it) } ?: return null
+        return DISPLAY.find(stack.lineSequence().first())?.groupValues?.get(1)?.toInt()
     }
 
     fun foreground(context: Context): Task? = top(context, 0)

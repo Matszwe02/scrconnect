@@ -52,7 +52,6 @@ class ClipboardListener {
             cm = context.getSystemService<ClipboardManager>()!!
             cm.addPrimaryClipChangedListener { this.onClipboardChanged() }
         }
-        // The bridge also runs for Phone Leap: its clipboard reports count only while a clipboard plugin asked for them
         ShellBridge.onClipboard = { text ->
             if (ShellBridge.isServing(ClipboardPlugin.SHELL_BRIDGE_USER)) mainHandler.post { onShellClipboard(text) }
         }
@@ -95,7 +94,7 @@ class ClipboardListener {
         }
     }
 
-    // The bridge also echoes what the app set itself, with the type it had: only a change of the text counts
+    // The bridge echoes our own sets too: only a text change counts
     private fun onShellClipboard(content: String) {
         if (content != currentContent) publish(content, ClipboardContentType.Text)
     }

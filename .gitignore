@@ -1,4 +1,4 @@
-# outputs and caches of the local build (docker/build.sh)
+# docker/build.sh outputs and caches
 /build/
 /AppDir/
 /AppImageDir/

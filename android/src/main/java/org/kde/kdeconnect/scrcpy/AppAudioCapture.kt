@@ -23,10 +23,7 @@ import java.io.DataOutputStream
 import java.io.FileDescriptor
 import java.io.FileOutputStream
 
-/**
- * The sound of one app, run as the shell user with app_process (Android 13+). An audio policy mix matching the app's uid
- * loops it back, so the app is silent on the phone. Writes what scrcpy's audio socket carries with the raw codec.
- */
+/** Captures one app's sound as the shell user (Android 13+), muting it on the phone; writes scrcpy raw audio. */
 object AppAudioCapture {
     private const val SHELL_PACKAGE = "com.android.shell"
     private const val SHELL_UID = 2000
@@ -55,7 +52,6 @@ object AppAudioCapture {
 
     private fun audioPolicy(name: String) = Class.forName("android.media.audiopolicy.$name")
 
-    /** Calls a public method of a hidden class; every argument comes with its declared type. */
     private fun Any.call(name: String, vararg args: Pair<Class<*>, Any?>): Any? =
         javaClass.getMethod(name, *args.map { it.first }.toTypedArray()).invoke(this, *args.map { it.second }.toTypedArray())
 
@@ -83,8 +79,8 @@ object AppAudioCapture {
         val policy = audioPolicy("AudioPolicy\$Builder").getConstructor(Context::class.java).newInstance(context).apply {
             call("addMix", mixClass to mix)
         }.call("build")!!
-        val register = AudioManager::class.java.getDeclaredMethod("registerAudioPolicyStatic", policyClass).apply { isAccessible = true }
-        val result = register.invoke(null, policy) as Int
+        val result = AudioManager::class.java.getDeclaredMethod("registerAudioPolicyStatic", policyClass)
+            .apply { isAccessible = true }.invoke(null, policy) as Int
         check(result == 0) { "registerAudioPolicy() returned $result" }
         return policy.call("createAudioRecordSink", mixClass to mix) as AudioRecord
     }

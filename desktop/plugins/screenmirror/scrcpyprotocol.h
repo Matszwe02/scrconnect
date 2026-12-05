@@ -15,20 +15,10 @@
 // The scrcpy 5 wire protocol (Apache-2.0, Genymobile), big endian
 namespace Scrcpy
 {
-enum class Codec {
-    Unknown,
-    H264,
-    H265,
-    AV1,
-};
+enum class Codec { Unknown, H264, H265, AV1 };
 
 struct VideoEvent {
-    enum Type {
-        DeviceName,
-        CodecId,
-        Size,
-        Frame,
-    };
+    enum Type { DeviceName, CodecId, Size, Frame };
     Type type = Frame;
     QString name;
     Codec codec = Codec::Unknown;
@@ -48,13 +38,7 @@ public:
     }
 
 private:
-    enum State {
-        Name,
-        CodecHeader,
-        FrameHeader,
-        FrameBody,
-        Failed,
-    };
+    enum State { Name, CodecHeader, FrameHeader, FrameBody, Failed };
     State m_state = Name;
     QByteArray m_buffer;
     VideoEvent m_frame;
@@ -69,12 +53,14 @@ constexpr quint8 ActionUp = 1;
 constexpr quint8 ActionMove = 2;
 constexpr int KeycodeHome = 3;
 constexpr int KeycodeBack = 4;
+constexpr qint32 ButtonSecondary = 2;
 constexpr int KeycodeAppSwitch = 187;
 }
 
 QByteArray injectKeycode(quint8 action, int keycode, int metaState = 0);
 QByteArray injectText(const QString &text);
-QByteArray injectTouch(quint8 action, QPoint position, QSize frameSize);
+// button 0: a finger; else a mouse button
+QByteArray injectTouch(quint8 action, QPoint position, QSize frameSize, qint32 button = 0);
 QByteArray injectScroll(QPoint position, QSize frameSize, float h, float v);
 QByteArray backOrScreenOn(quint8 action);
 QByteArray expandNotificationPanel();
@@ -83,4 +69,11 @@ QByteArray pasteText(const QString &text);
 QByteArray setScreenPower(bool on);
 QByteArray resetVideo();
 QByteArray resizeDisplay(QSize size);
+}
+
+// What the phone takes of something dragged onto it
+namespace DragLimits
+{
+constexpr qsizetype MaxText = 100000;
+constexpr qint64 MaxFileBytes = 50 * 1024 * 1024;
 }

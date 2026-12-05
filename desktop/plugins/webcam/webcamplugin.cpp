@@ -25,29 +25,19 @@
 
 using namespace Qt::StringLiterals;
 
-#define PACKET_TYPE_WEBCAM_CAMERAS_REQUEST u"kdeconnect.webcam.cameras.request"_s
-#define PACKET_TYPE_WEBCAM_START u"kdeconnect.webcam.start"_s
-#define PACKET_TYPE_WEBCAM_STOP u"kdeconnect.webcam.stop"_s
-#define PACKET_TYPE_WEBCAM_CAMERAS u"kdeconnect.webcam.cameras"_s
-#define PACKET_TYPE_WEBCAM_VIDEO u"kdeconnect.webcam.video"_s
-#define PACKET_TYPE_WEBCAM_STATUS u"kdeconnect.webcam.status"_s
-
 K_PLUGIN_CLASS_WITH_JSON(WebcamPlugin, "kdeconnect_webcam.json")
 
 WebcamPlugin::WebcamPlugin(QObject *parent, const QVariantList &args)
     : KdeConnectPlugin(parent, args)
 {
-    connect(config(), &KdeConnectPluginConfig::configChanged, this, [this] {
-        restartHelper();
-    });
-    NetworkPacket np(PACKET_TYPE_WEBCAM_CAMERAS_REQUEST);
+    connect(config(), &KdeConnectPluginConfig::configChanged, this, &WebcamPlugin::restartHelper);
+    NetworkPacket np(u"kdeconnect.webcam.cameras.request"_s);
     sendPacket(np);
 }
 
 WebcamPlugin::~WebcamPlugin()
 {
-    const QStringList ids = m_streams.keys();
-    for (const QString &id : ids) {
+    for (const QString &id : m_streams.keys()) {
         destroyStream(id, true);
     }
     stopHelper();
@@ -73,7 +63,7 @@ bool WebcamPlugin::virtualCamerasReady() const
 void WebcamPlugin::setupVirtualCameras()
 {
     if (findChild<QProcess *>(u"setup"_s)) {
-        return; // the password dialog of the last call is still open
+        return;
     }
     auto *setup = new QProcess(this);
     setup->setObjectName(u"setup"_s);
@@ -117,7 +107,6 @@ void WebcamPlugin::stopHelper()
     }
 }
 
-// The helper owns the virtual cameras: while an app uses them, the restart waits for the last stream to end
 void WebcamPlugin::restartHelper()
 {
     if (m_streams.isEmpty()) {
@@ -131,7 +120,6 @@ void WebcamPlugin::startHelper()
 {
     stopHelper();
     m_restartPending = false;
-    // One virtual camera for the first front and the first back camera, in the size closest to 720p
     QJsonArray cameras;
     for (const QString &facing : {u"front"_s, u"back"_s}) {
         for (const QJsonValue &value : std::as_const(m_cameras)) {
@@ -139,15 +127,11 @@ void WebcamPlugin::startHelper()
             if (camera.value("facing"_L1).toString() != facing) {
                 continue;
             }
-            QSize best(1280, 720);
-            int distance = INT_MAX;
-            for (const QJsonValue &size : camera.value("sizes"_L1).toArray()) {
-                const QSize s(size[0].toInt(), size[1].toInt());
-                if (const int d = std::abs(s.width() - 1280) + std::abs(s.height() - 720); d < distance) {
-                    distance = d;
-                    best = s;
-                }
-            }
+            // The size nearest to 720p
+            const QJsonArray sizes = camera.value("sizes"_L1).toArray();
+            const auto distance = [](const QJsonValue &s) { return std::abs(s[0].toInt() - 1280) + std::abs(s[1].toInt() - 720); };
+            const auto nearest = std::min_element(sizes.begin(), sizes.end(), [&](const QJsonValue &a, const QJsonValue &b) { return distance(a) < distance(b); });
+            const QSize best = nearest == sizes.end() ? QSize(1280, 720) : QSize((*nearest)[0].toInt(), (*nearest)[1].toInt());
             cameras.append(QJsonObject{
                 {u"id"_s, camera.value("id"_L1)},
                 {u"device"_s, u"Phone %1 camera"_s.arg(facing)},
@@ -192,7 +176,7 @@ QString WebcamPlugin::startStream(const QString &cameraId, int width, int height
         destroyStream(id, true);
     });
     m_streams.insert(id, relay);
-    NetworkPacket np(PACKET_TYPE_WEBCAM_START,
+    NetworkPacket np(u"kdeconnect.webcam.start"_s,
                      {{u"streamId"_s, id}, {u"cameraId"_s, cameraId}, {u"width"_s, width}, {u"height"_s, height}, {u"codec"_s, codec}});
     if (!sendPacket(np)) {
         destroyStream(id, false);
@@ -213,7 +197,7 @@ void WebcamPlugin::destroyStream(const QString &id, bool notifyPhone)
         return;
     }
     if (notifyPhone) {
-        NetworkPacket np(PACKET_TYPE_WEBCAM_STOP, {{u"streamId"_s, id}});
+        NetworkPacket np(u"kdeconnect.webcam.stop"_s, {{u"streamId"_s, id}});
         sendPacket(np);
     }
     relay->disconnect(this);
@@ -226,23 +210,22 @@ void WebcamPlugin::destroyStream(const QString &id, bool notifyPhone)
 void WebcamPlugin::receivePacket(const NetworkPacket &np)
 {
     const QString id = np.get<QString>(u"streamId"_s);
-    if (np.type() == PACKET_TYPE_WEBCAM_CAMERAS) {
+    if (np.type() == "kdeconnect.webcam.cameras"_L1) {
         m_cameras = QJsonArray::fromVariantList(np.get<QVariantList>(u"cameras"_s));
         m_crashes = 0;
         restartHelper();
-    } else if (np.type() == PACKET_TYPE_WEBCAM_STATUS) {
+    } else if (np.type() == "kdeconnect.webcam.status"_L1) {
         const QString state = np.get<QString>(u"state"_s);
         const QString message = np.get<QString>(u"message"_s);
         Q_EMIT statusChanged(id, state, message);
         destroyStream(id, false);
-        // Video apps cannot show why the camera does not start: say it once
         if (state == "error"_L1 && message != std::exchange(m_lastError, message)) {
             Daemon::instance()->sendSimpleNotification(u"notification"_s,
                                                        i18n("Camera sharing"),
                                                        i18n("%1 could not start its camera: %2", device()->name(), message),
                                                        u"camera-web"_s);
         }
-    } else if (StreamRelay *relay = m_streams.value(id); relay && np.type() == PACKET_TYPE_WEBCAM_VIDEO && np.payload()) {
+    } else if (StreamRelay *relay = m_streams.value(id); relay && np.type() == "kdeconnect.webcam.video"_L1 && np.payload()) {
         relay->setSource(np.payload());
         m_lastError.clear();
     }

@@ -8,7 +8,6 @@
 
 #include <QDBusConnection>
 #include <QDBusMessage>
-#include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
 #include <QDateTime>
 #include <QDir>
@@ -20,42 +19,112 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUuid>
+#include <QtEndian>
 
 #include <KPluginFactory>
 
 #include <core/device.h>
 #include <core/filetransferjob.h>
 
-#include "audioplayer.h"
-#include "draglimits.h"
+#include "scrcpyprotocol.h"
 #include "plugin_screenmirror_debug.h"
 #include "streamrelay.h"
 
 using namespace Qt::StringLiterals;
 
-#define PACKET_TYPE_MIRROR_APPS_REQUEST u"kdeconnect.mirror.apps.request"_s
-#define PACKET_TYPE_MIRROR_REQUEST u"kdeconnect.mirror.request"_s
-#define PACKET_TYPE_MIRROR_CONTROL u"kdeconnect.mirror.control"_s
-#define PACKET_TYPE_MIRROR_STOP u"kdeconnect.mirror.stop"_s
-#define PACKET_TYPE_MIRROR_OPEN u"kdeconnect.mirror.open"_s
-#define PACKET_TYPE_MIRROR_HANDOFF_RETURN u"kdeconnect.mirror.handoff.return"_s
-#define PACKET_TYPE_MIRROR_DRAG u"kdeconnect.mirror.drag"_s
-#define PACKET_TYPE_MIRROR_DRAG_STATE u"kdeconnect.mirror.drag.state"_s
-#define PACKET_TYPE_MIRROR_DRAG_ITEM u"kdeconnect.mirror.drag.item"_s
-#define PACKET_TYPE_MIRROR_STATUS u"kdeconnect.mirror.status"_s
-#define PACKET_TYPE_MIRROR_APPS u"kdeconnect.mirror.apps"_s
-#define PACKET_TYPE_MIRROR_ICONS u"kdeconnect.mirror.icons"_s
-#define PACKET_TYPE_MIRROR_VIDEO u"kdeconnect.mirror.video"_s
-#define PACKET_TYPE_MIRROR_AUDIO u"kdeconnect.mirror.audio"_s
-
 K_PLUGIN_CLASS_WITH_JSON(ScreenMirrorPlugin, "kdeconnect_screenmirror.json")
 
-static constexpr qsizetype kMaxControlChunk = 32 * 1024;
+// Pipes the phone's PCM to kdeconnect-audio, restarted when the audio backend crashes
+class AudioPlayer : public QObject
+{
+public:
+    AudioPlayer(const QSharedPointer<QIODevice> &stream, QObject *parent)
+        : QObject(parent)
+        , m_stream(stream)
+    {
+        connect(stream.data(), &QIODevice::readyRead, this, &AudioPlayer::read);
+        read();
+    }
+
+    ~AudioPlayer() override
+    {
+        m_stream->disconnect(this);
+        m_stream->close();
+        if (m_helper && m_helper->state() == QProcess::NotRunning) {
+            delete m_helper;
+        } else if (m_helper) {
+            m_helper->disconnect(this);
+            m_helper->setParent(nullptr);
+            connect(m_helper, &QProcess::finished, m_helper, &QObject::deleteLater);
+            QTimer::singleShot(2000, m_helper, &QProcess::kill);
+            m_helper->closeWriteChannel();
+        }
+    }
+
+private:
+    void startHelper()
+    {
+        const QString program = StreamRelay::clientProgram(u"kdeconnect-audio"_s);
+        if (program.isEmpty()) {
+            return;
+        }
+        m_helper = new QProcess(this);
+        m_helper->setProcessChannelMode(QProcess::ForwardedChannels);
+        connect(m_helper, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+            if ((status == QProcess::CrashExit || code != 0) && m_raw && ++m_crashes <= 5) {
+                QTimer::singleShot(1000, this, &AudioPlayer::startHelper);
+            }
+            std::exchange(m_helper, nullptr)->deleteLater();
+        });
+        m_helper->start(program, {});
+    }
+
+    void read()
+    {
+        m_buffer += m_stream->readAll();
+        if (!m_started) {
+            if (m_buffer.size() < 4) {
+                return;
+            }
+            m_started = true;
+            m_raw = m_buffer.startsWith(QByteArray("\0raw", 4));
+            if (m_raw) {
+                startHelper();
+            }
+            m_buffer.remove(0, 4);
+        }
+        while (m_buffer.size() >= 12) {
+            const qsizetype size = qFromBigEndian<quint32>(m_buffer.constData() + 8);
+            m_raw = m_raw && size <= (1 << 20);
+            if (!m_raw) {
+                m_buffer.clear();
+                return;
+            }
+            if (m_buffer.size() < 12 + size) {
+                return;
+            }
+            // Dropped while the helper restarts; at most ~1.4 s is buffered
+            if (m_helper && m_helper->state() == QProcess::Running && m_helper->bytesToWrite() < (1 << 18)) {
+                m_helper->write(m_buffer.constData() + 12, size);
+            }
+            m_buffer.remove(0, 12 + size);
+        }
+    }
+
+    QSharedPointer<QIODevice> m_stream;
+    QByteArray m_buffer;
+    bool m_started = false;
+    bool m_raw = false;
+    int m_crashes = 0;
+    QProcess *m_helper = nullptr;
+};
 
 namespace
 {
-// Instead of a session id: what Phone Leap's pointer drags from or onto the phone, with no mirror window involved
-const QString kLeapDragId = u"leap"_s;
+constexpr qsizetype kMaxControlChunk = 32 * 1024;
+
+// Session id of Share input devices drags, which have no mirror window
+const QString kSharedDragId = u"shared"_s;
 
 QString dragOutRoot()
 {
@@ -65,8 +134,7 @@ QString dragOutRoot()
 
 ScreenMirrorPlugin::~ScreenMirrorPlugin()
 {
-    const QStringList ids = m_sessions.keys();
-    for (const QString &id : ids) {
+    for (const QString &id : m_sessions.keys()) {
         destroySession(id, true);
     }
 }
@@ -93,21 +161,12 @@ void ScreenMirrorPlugin::openViewer(bool wholeScreen)
 
 void ScreenMirrorPlugin::requestApps(const QStringList &iconsFor)
 {
-    NetworkPacket np(PACKET_TYPE_MIRROR_APPS_REQUEST);
-    if (!iconsFor.isEmpty()) {
-        np.set(u"icons"_s, iconsFor);
-    }
-    sendPacket(np);
-}
-
-bool ScreenMirrorPlugin::screenOffDefault(const QString &mode) const
-{
-    return config()->getBool(mode == "app"_L1 ? u"screenOffApps"_s : u"screenOffScreen"_s, false);
+    send(u"kdeconnect.mirror.apps.request"_s, iconsFor.isEmpty() ? QVariantMap() : QVariantMap{{u"icons"_s, iconsFor}});
 }
 
 QString ScreenMirrorPlugin::startSession(const QString &mode, const QString &packageName, const QVariantMap &options)
 {
-    // Unguessable: the socket name gives access to a live view of the phone
+    // Unguessable: the socket gives access to the phone's screen
     const QString id = QUuid::createUuid().toString(QUuid::Id128);
     auto *relay = new StreamRelay(u"kdeconnect-mirror-"_s + id, this);
     if (!relay->isListening()) {
@@ -115,19 +174,24 @@ QString ScreenMirrorPlugin::startSession(const QString &mode, const QString &pac
         return {};
     }
     connect(relay, &StreamRelay::clientConnected, this, [this, id](QLocalSocket *viewer) {
-        viewerConnected(id, viewer);
+        auto relayControl = [this, id, viewer] {
+            const QByteArray bytes = viewer->readAll();
+            for (qsizetype offset = 0; offset < bytes.size(); offset += kMaxControlChunk) {
+                send(u"kdeconnect.mirror.control"_s, {{u"sessionId"_s, id}, {u"data"_s, QString::fromLatin1(bytes.mid(offset, kMaxControlChunk).toBase64())}});
+            }
+        };
+        connect(viewer, &QLocalSocket::readyRead, this, relayControl);
+        relayControl();
     });
     connect(relay, &StreamRelay::closed, this, [this, id] {
         destroySession(id, true);
     });
     m_sessions.insert(id, {relay});
 
-    NetworkPacket np(PACKET_TYPE_MIRROR_REQUEST, {{u"sessionId"_s, id}, {u"mode"_s, mode}, {u"package"_s, packageName}});
+    NetworkPacket np(u"kdeconnect.mirror.request"_s, {{u"sessionId"_s, id}, {u"mode"_s, mode}, {u"package"_s, packageName}});
     for (const QString &key : {u"width"_s, u"height"_s}) {
         np.set(key, qMax(0, options.value(key).toInt()));
     }
-    np.set(u"screenOff"_s, screenOffDefault(mode));
-    np.set(u"lockOnClose"_s, config()->getBool(u"lockOnClose"_s, false));
     np.set(u"audio"_s, config()->getBool(u"audio"_s, true));
     if (const QString codec = options.value(u"codec"_s).toString(); !codec.isEmpty()) {
         config()->set(u"codec"_s, codec);
@@ -148,8 +212,7 @@ QString ScreenMirrorPlugin::startSession(const QString &mode, const QString &pac
 void ScreenMirrorPlugin::openNotification(const QString &notificationId, const QString &packageName)
 {
     if (const QString open = m_notificationWindows.value(packageName); m_sessions.contains(open)) {
-        NetworkPacket np(PACKET_TYPE_MIRROR_OPEN, {{u"sessionId"_s, open}, {u"notificationId"_s, notificationId}, {u"package"_s, packageName}});
-        sendPacket(np);
+        send(u"kdeconnect.mirror.open"_s, {{u"sessionId"_s, open}, {u"notificationId"_s, notificationId}, {u"package"_s, packageName}});
         return;
     }
     const QString id = startSession(u"app"_s, packageName, {{u"notificationId"_s, notificationId}});
@@ -167,7 +230,7 @@ void ScreenMirrorPlugin::prepareHandoffWindow(int x, int y)
     }
     const QString token = QUuid::createUuid().toString(QUuid::Id128);
     if (launchViewer({u"--ghost"_s, token, u"--handoff"_s, u"%1,%2"_s.arg(x).arg(y)})) {
-        m_ghostToken = token; // the window closes by itself if nobody ever attaches to it
+        m_ghostToken = token;
     }
 }
 
@@ -185,7 +248,7 @@ void ScreenMirrorPlugin::callGhost(const QString &token, const QString &method, 
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, token, method, arguments, attemptsLeft] {
         watcher->deleteLater();
-        if (watcher->isError() && attemptsLeft > 0) { // the viewer is not up yet
+        if (watcher->isError() && attemptsLeft > 0) {
             QTimer::singleShot(100, this, [=, this] {
                 callGhost(token, method, arguments, attemptsLeft - 1);
             });
@@ -195,13 +258,10 @@ void ScreenMirrorPlugin::callGhost(const QString &token, const QString &method, 
 
 void ScreenMirrorPlugin::openHandoffWindow(const QString &packageName, const QString &label, int taskId, int x, int y)
 {
-    if (const QString token = std::exchange(m_ghostToken, {}); !token.isEmpty()) {
-        const QString id = startSession(u"app"_s, packageName, {{u"handoff"_s, true}, {u"handoffTaskId"_s, taskId}});
-        callGhost(token, id.isEmpty() ? u"dismiss"_s : u"attach"_s, id.isEmpty() ? QVariantList() : QVariantList{id, packageName, label});
-        return;
-    }
     const QString id = startSession(u"app"_s, packageName, {{u"handoff"_s, true}, {u"handoffTaskId"_s, taskId}});
-    if (!id.isEmpty() && !launchViewer({u"--attach"_s, id, u"--app"_s, packageName, u"--label"_s, label, u"--handoff"_s, u"%1,%2"_s.arg(x).arg(y)})) {
+    if (const QString token = std::exchange(m_ghostToken, {}); !token.isEmpty()) {
+        callGhost(token, id.isEmpty() ? u"dismiss"_s : u"attach"_s, id.isEmpty() ? QVariantList() : QVariantList{id, packageName, label});
+    } else if (!id.isEmpty() && !launchViewer({u"--attach"_s, id, u"--app"_s, packageName, u"--label"_s, label, u"--handoff"_s, u"%1,%2"_s.arg(x).arg(y)})) {
         destroySession(id, true);
     }
 }
@@ -209,18 +269,17 @@ void ScreenMirrorPlugin::openHandoffWindow(const QString &packageName, const QSt
 void ScreenMirrorPlugin::returnToPhone(const QString &sessionId)
 {
     if (m_sessions.contains(sessionId)) {
-        NetworkPacket np(PACKET_TYPE_MIRROR_HANDOFF_RETURN, {{u"sessionId"_s, sessionId}});
-        sendPacket(np);
+        send(u"kdeconnect.mirror.handoff.return"_s, {{u"sessionId"_s, sessionId}});
         destroySession(sessionId, false);
     }
 }
 
 bool ScreenMirrorPlugin::beginDrag(const QString &sessionId, const QString &kind, const QString &data, const QString &mimeType)
 {
-    if (!m_sessions.contains(sessionId) && sessionId != kLeapDragId) {
+    if (!m_sessions.contains(sessionId) && sessionId != kSharedDragId) {
         return false;
     }
-    NetworkPacket np(PACKET_TYPE_MIRROR_DRAG, {{u"sessionId"_s, sessionId}, {u"action"_s, u"begin"_s}, {u"kind"_s, kind}});
+    NetworkPacket np(u"kdeconnect.mirror.drag"_s, {{u"sessionId"_s, sessionId}, {u"action"_s, u"begin"_s}, {u"kind"_s, kind}});
     if (kind == "text"_L1) {
         np.set(u"text"_s, data.left(DragLimits::MaxText));
     } else if (kind == "file"_L1) {
@@ -239,23 +298,17 @@ bool ScreenMirrorPlugin::beginDrag(const QString &sessionId, const QString &kind
 
 void ScreenMirrorPlugin::cancelDrag(const QString &sessionId)
 {
-    if (m_sessions.contains(sessionId) || sessionId == kLeapDragId) {
-        NetworkPacket np(PACKET_TYPE_MIRROR_DRAG, {{u"sessionId"_s, sessionId}, {u"action"_s, u"cancel"_s}});
-        sendPacket(np);
+    if (m_sessions.contains(sessionId) || sessionId == kSharedDragId) {
+        send(u"kdeconnect.mirror.drag"_s, {{u"sessionId"_s, sessionId}, {u"action"_s, u"cancel"_s}});
     }
 }
 
 bool ScreenMirrorPlugin::beginDragOut(const QString &sessionId)
 {
-    if (!m_sessions.contains(sessionId)) {
-        return false;
-    }
-    NetworkPacket np(PACKET_TYPE_MIRROR_DRAG, {{u"sessionId"_s, sessionId}, {u"action"_s, u"out"_s}});
-    return sendPacket(np);
+    return m_sessions.contains(sessionId) && send(u"kdeconnect.mirror.drag"_s, {{u"sessionId"_s, sessionId}, {u"action"_s, u"out"_s}});
 }
 
-// Files go to a folder of their own in the cache, where the application they are dropped on can read them for a day. Not the
-// temp folder: inside Flatpak that one is private
+// Files go to the cache, not the temp folder, which is private inside Flatpak
 void ScreenMirrorPlugin::receiveDragItem(const QString &id, const NetworkPacket &np)
 {
     const int index = np.get<int>(u"index"_s);
@@ -299,7 +352,7 @@ void ScreenMirrorPlugin::receiveDragItem(const QString &id, const NetworkPacket 
 
 void ScreenMirrorPlugin::deliverDragItem(const QString &id, int index, int count, const QString &kind, const QString &data)
 {
-    if (id != kLeapDragId) {
+    if (id != kSharedDragId) {
         Q_EMIT dragOutItem(id, index, count, kind, data);
         return;
     }
@@ -312,13 +365,12 @@ void ScreenMirrorPlugin::deliverDragItem(const QString &id, int index, int count
         }
         return;
     }
-    if (m_leapFiles.contains(index)) {
-        m_leapFiles.clear(); // an earlier drag never got all of its files
+    if (m_sharedFiles.contains(index)) {
+        m_sharedFiles.clear();
     }
-    m_leapFiles.insert(index, data);
-    if (m_leapFiles.size() >= count) {
-        launchViewer(QStringList{u"--carry"_s, u"--"_s} + m_leapFiles.values());
-        m_leapFiles.clear();
+    m_sharedFiles.insert(index, data);
+    if (m_sharedFiles.size() >= count) {
+        launchViewer(QStringList{u"--carry"_s, u"--"_s} + std::exchange(m_sharedFiles, {}).values());
     }
 }
 
@@ -326,11 +378,6 @@ int ScreenMirrorPlugin::phoneEdge() const
 {
     const KdeConnectPlugin *share = device()->plugin(u"kdeconnect_shareinputdevices"_s);
     return share ? share->config()->getInt(u"edge"_s, Qt::LeftEdge) : 0;
-}
-
-void ScreenMirrorPlugin::stopSession(const QString &sessionId)
-{
-    destroySession(sessionId, true);
 }
 
 void ScreenMirrorPlugin::destroySession(const QString &id, bool notifyPhone)
@@ -343,12 +390,11 @@ void ScreenMirrorPlugin::destroySession(const QString &id, bool notifyPhone)
         return it.value() == id;
     });
     if (notifyPhone) {
-        NetworkPacket np(PACKET_TYPE_MIRROR_STOP, {{u"sessionId"_s, id}});
-        sendPacket(np);
+        send(u"kdeconnect.mirror.stop"_s, {{u"sessionId"_s, id}});
     }
     delete s.audio;
     s.video->disconnect(this);
-    s.video->deleteLater(); // this may run inside one of its signals
+    s.video->deleteLater();
 }
 
 void ScreenMirrorPlugin::receivePacket(const NetworkPacket &np)
@@ -358,46 +404,32 @@ void ScreenMirrorPlugin::receivePacket(const NetworkPacket &np)
     auto json = [&np](const QString &list) {
         return QString::fromUtf8(QJsonDocument::fromVariant(np.get<QVariantList>(list)).toJson(QJsonDocument::Compact));
     };
-    if (np.type() == PACKET_TYPE_MIRROR_STATUS) {
+    if (np.type() == "kdeconnect.mirror.status"_L1) {
         const QString state = np.get<QString>(u"state"_s);
         Q_EMIT statusChanged(id, state, np.get<QString>(u"message"_s));
-        // moved_to_phone: the session goes on until the viewer stops it, so that it does not show mirroring ended first
+        // moved_to_phone: the viewer stops the session
         if (s != m_sessions.end() && !state.startsWith("screen_"_L1) && state != "moved_to_phone"_L1) {
             destroySession(id, false);
         }
-    } else if (np.type() == PACKET_TYPE_MIRROR_DRAG_STATE) {
+    } else if (np.type() == "kdeconnect.mirror.drag.state"_L1) {
         Q_EMIT dragStateChanged(id, np.get<QString>(u"state"_s), np.get<bool>(u"accepted"_s, false));
-    } else if (np.type() == PACKET_TYPE_MIRROR_DRAG_ITEM) {
-        if (s != m_sessions.end() || id == kLeapDragId) {
+    } else if (np.type() == "kdeconnect.mirror.drag.item"_L1) {
+        if (s != m_sessions.end() || id == kSharedDragId) {
             receiveDragItem(id, np);
         }
-    } else if (np.type() == PACKET_TYPE_MIRROR_APPS) {
+    } else if (np.type() == "kdeconnect.mirror.apps"_L1) {
         Q_EMIT appsReceived(json(u"apps"_s));
-    } else if (np.type() == PACKET_TYPE_MIRROR_ICONS) {
+    } else if (np.type() == "kdeconnect.mirror.icons"_L1) {
         Q_EMIT iconsReceived(json(u"icons"_s));
     } else if (s == m_sessions.end() || !np.payload()) {
         return;
-    } else if (np.type() == PACKET_TYPE_MIRROR_VIDEO) {
+    } else if (np.type() == "kdeconnect.mirror.video"_L1) {
         s->video->setSource(np.payload());
-    } else if (np.type() == PACKET_TYPE_MIRROR_AUDIO) {
+    } else if (np.type() == "kdeconnect.mirror.audio"_L1) {
         if (!s->audio) {
             s->audio = new AudioPlayer(np.payload(), this);
         }
     }
-}
-
-void ScreenMirrorPlugin::viewerConnected(const QString &id, QLocalSocket *socket)
-{
-    auto relayControl = [this, id, socket] {
-        // Packets, not a payload: a payload ends as soon as its source has nothing to read
-        const QByteArray bytes = socket->readAll();
-        for (qsizetype offset = 0; offset < bytes.size(); offset += kMaxControlChunk) {
-            NetworkPacket np(PACKET_TYPE_MIRROR_CONTROL, {{u"sessionId"_s, id}, {u"data"_s, QString::fromLatin1(bytes.mid(offset, kMaxControlChunk).toBase64())}});
-            sendPacket(np);
-        }
-    };
-    connect(socket, &QLocalSocket::readyRead, this, relayControl);
-    relayControl(); // sent before the connection above existed
 }
 
 #include "moc_screenmirrorplugin.cpp"

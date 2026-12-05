@@ -9,25 +9,24 @@
 #include <QDBusServiceWatcher>
 #include <QImage>
 #include <QLocalSocket>
+#include <QTemporaryFile>
 #include <QTimer>
 #include <QWidget>
-
-#include <memory>
 
 #include "../scrcpyprotocol.h"
 #include "../videodecoder.h"
 #include "dbusinterfaces.h"
-#include "kwinscript.h"
 
 class MirrorDrag;
 class MirrorDragOut;
 
 struct MirrorOptions {
     QString deviceId;
-    QString packageName; // empty: the whole screen
+    QString packageName;
     QString label;
-    QString attachSession; // a session the daemon started (Open on PC, hand-off)
-    QString ghostToken; // not empty: a blank hand-off window until attach() brings the app; reachable at ghostService(token)
+    QString attachSession;
+    QString ghostToken;
+    bool followPointer = false;
 };
 
 /** One window, one session. A single app runs on a virtual display that follows the window size. */
@@ -40,18 +39,10 @@ public:
     ~MirrorWindow() override;
 
     void start();
-    /** The D-Bus name a hand-off ghost window with this token answers to. */
-    static QString ghostService(const QString &token);
-    void followPointer()
-    {
-        m_followPointer = true;
-    }
 
 public Q_SLOTS:
     Q_SCRIPTABLE void returnToPhone();
-    /** A ghost window gets its app: the session the daemon started for it. */
     Q_SCRIPTABLE void attach(const QString &sessionId, const QString &packageName, const QString &label);
-    /** A ghost window is not needed after all. */
     Q_SCRIPTABLE void dismiss();
 
 protected:
@@ -74,7 +65,7 @@ protected:
 
 private:
     void onStatus(const QString &sessionId, const QString &state, const QString &message);
-    void onDragState(const QString &sessionId, const QString &state, bool accepted);
+    bool loadKWinScript();
     void lockSize(bool lock);
     bool isGhost() const
     {
@@ -95,7 +86,7 @@ private:
     void setScreenOff(bool off);
     void fitToPicture();
     void sendDisplaySize();
-    void flash(const QString &text, int milliseconds = 5000);
+    void flash(const QString &text, int milliseconds);
     QSize displaySize() const;
     QRectF pictureRect() const;
     QPoint framePosition(QPointF position) const;
@@ -103,7 +94,7 @@ private:
     MirrorOptions m_options;
     ScreenMirrorDeviceDbusInterface m_plugin;
     QDBusServiceWatcher m_daemonWatcher;
-    bool m_ended = false; // the session is over and nothing will revive it by itself: a click or key press starts a new one
+    bool m_ended = false;
     QString m_sessionId;
     QLocalSocket m_socket;
     QTimer m_retryTimer;
@@ -116,15 +107,15 @@ private:
     QString m_message;
     bool m_touching = false;
     bool m_screenOff = false;
-    bool m_followPointer = false;
-    std::unique_ptr<KWinScript> m_kwin;
-    QString m_hint; // shown for a while at the bottom
+    // Wayland: a KWin script places the window and returns it to the phone at the edge
+    bool m_kwinTried = false;
+    QString m_kwinScript;
+    QTemporaryFile m_kwinFile;
+    QString m_hint;
     QTimer m_hintTimer;
     int m_phoneEdge = 0; // Qt::Edge
     bool m_dragArmed = false;
     QTimer m_dragTimer;
     MirrorDrag *m_drag;
     MirrorDragOut *m_dragOut;
-    bool m_sizeLocked = false;
-    QTimer m_ghostTimer; // a ghost nobody asked to attach goes away by itself
 };

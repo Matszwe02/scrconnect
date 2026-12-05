@@ -105,10 +105,7 @@ class ClipboardPlugin : Plugin() {
 
     private val bridgeUser get() = "$SHELL_BRIDGE_USER/${device.deviceId}"
 
-    /**
-     * Only the focused app may read the clipboard, but the shell user may too: with the ADB setup a scrcpy server reports
-     * every change. It sees plain text only, so it is off while sensitive content must be skipped.
-     */
+    // With the ADB setup a scrcpy server reports clipboard changes (plain text only, so off when skipping sensitive content)
     private fun updateShellBridge() {
         val skipSensitive = preferences.getBoolean(context.getString(R.string.clipboard_preference_key_skip_sensitive), false)
         val enabled = preferences.getBoolean(PREF_SHELL_BRIDGE, true)

@@ -285,8 +285,7 @@ class RemoteKeyboardIMEPlugin : Plugin(), SharedPreferences.OnSharedPreferenceCh
         }
     }
 
-    override fun adbGrantCommands(optional: Boolean): List<String> =
-        if (optional) super.adbGrantCommands(optional) else AdbGrant.inputMethod(context)
+    override val adbRequiredGrant = AdbGrant::inputMethod
 
     override val permissionExplanationDialog: DialogFragment
         get() = StartActivityAlertDialogFragment.Builder()

@@ -35,25 +35,21 @@ QDataStream &operator<<(QDataStream &out, const Position &p)
     return out << qint32(p.point.x()) << qint32(p.point.y()) << quint16(p.frame.width()) << quint16(p.frame.height());
 }
 
-// At most [limit] bytes of the text as UTF-8, without a broken character at the end
-QByteArray clipped(const QString &text, qsizetype limit)
-{
-    const QByteArray utf8 = text.toUtf8();
-    qsizetype length = std::min(utf8.size(), limit);
-    while (length > 0 && length < utf8.size() && (quint8(utf8[length]) & 0xC0) == 0x80) {
-        --length;
-    }
-    return utf8.left(length);
-}
-
-struct Utf8 { // a length, then the bytes
-    QByteArray bytes;
+// Length-prefixed UTF-8, cut to [limit] bytes on a character boundary
+struct Utf8 {
+    QString text;
+    qsizetype limit;
 };
 
 QDataStream &operator<<(QDataStream &out, const Utf8 &s)
 {
-    out << quint32(s.bytes.size());
-    out.writeRawData(s.bytes.constData(), int(s.bytes.size()));
+    const QByteArray utf8 = s.text.toUtf8();
+    qsizetype length = std::min(utf8.size(), s.limit);
+    while (length > 0 && length < utf8.size() && (quint8(utf8[length]) & 0xC0) == 0x80) {
+        --length;
+    }
+    out << quint32(length);
+    out.writeRawData(utf8.constData(), int(length));
     return out;
 }
 
@@ -93,8 +89,8 @@ QList<VideoEvent> VideoParser::push(const QByteArray &data)
             if (available() < kDeviceNameLength) {
                 break;
             }
-            const QByteArray name = m_buffer.mid(pos, kDeviceNameLength);
-            add(VideoEvent::DeviceName).name = QString::fromUtf8(name.constData(), qstrnlen(name.constData(), name.size())); // 64 bytes, without a terminator when full
+            const char *name = m_buffer.constData() + pos;
+            add(VideoEvent::DeviceName).name = QString::fromUtf8(name, qstrnlen(name, kDeviceNameLength)); // 64 bytes, without a terminator when full
             pos += kDeviceNameLength;
             m_state = CodecHeader;
         } else if (m_state == CodecHeader) {
@@ -149,14 +145,13 @@ QByteArray injectKeycode(quint8 action, int keycode, int metaState)
 
 QByteArray injectText(const QString &text)
 {
-    return message(1, Utf8{clipped(text, 300)});
+    return message(1, Utf8{text, 300});
 }
 
-QByteArray injectTouch(quint8 action, QPoint position, QSize frameSize)
+QByteArray injectTouch(quint8 action, QPoint position, QSize frameSize, qint32 button)
 {
     const bool pressed = action != Android::ActionUp;
-    // pointer id: generic finger
-    return message(2, action, quint64(-2), Position{position, frameSize}, quint16(pressed ? 0xffff : 0), qint32(0), qint32(pressed ? 1 : 0));
+    return message(2, action, quint64(button ? -1 : -2), Position{position, frameSize}, quint16(pressed ? 0xffff : 0), button, qint32(pressed ? qMax(button, 1) : 0));
 }
 
 QByteArray injectScroll(QPoint position, QSize frameSize, float h, float v)
@@ -184,7 +179,7 @@ QByteArray collapsePanels()
 
 QByteArray pasteText(const QString &text)
 {
-    return message(9, quint64(0), quint8(true), Utf8{clipped(text, kMaxClipboard)}); // sequence 0: no acknowledgement
+    return message(9, quint64(0), quint8(true), Utf8{text, kMaxClipboard}); // sequence 0: no acknowledgement
 }
 
 QByteArray setScreenPower(bool on)

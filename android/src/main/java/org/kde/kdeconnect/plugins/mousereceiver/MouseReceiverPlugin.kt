@@ -29,8 +29,7 @@ class MouseReceiverPlugin : Plugin() {
         return KdeConnectAccessibilityService.instance != null
     }
 
-    override fun adbGrantCommands(optional: Boolean): List<String> =
-        if (optional) super.adbGrantCommands(optional) else AdbGrant.accessibility(context)
+    override val adbRequiredGrant = AdbGrant::accessibility
 
     override val permissionExplanationDialog: DialogFragment
         get() = StartActivityAlertDialogFragment.Builder()
@@ -43,7 +42,7 @@ class MouseReceiverPlugin : Plugin() {
             .create()
 
     override fun onPacketReceived(np: NetworkPacket): Boolean {
-        if (device.getPlugin<InputDevicesReceiverPlugin>()?.isLeapInput(np) == true) return true // injected through the shell instead
+        if (device.getPlugin<InputDevicesReceiverPlugin>()?.isSharedInput(np) == true) return true // injected through the shell instead
         if (getMousePadPacketType(np) != MousePadPacketType.Mouse) {
             return false // This packet will be handled by the remotekeyboard instead, silently ignore
         }

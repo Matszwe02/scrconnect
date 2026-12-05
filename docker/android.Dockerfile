@@ -1,6 +1,4 @@
-# Android toolchain: JDK 21 and the SDK packages the app compiles against. Builds the APK.
-# Google's command-line tools come from Ubuntu's installer package, which checks the download against the checksum it carries;
-# sdkmanager then checks every SDK package against Google's repository checksums.
+# Android toolchain: JDK 21 + Android SDK
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive \
     ANDROID_HOME=/opt/android-sdk

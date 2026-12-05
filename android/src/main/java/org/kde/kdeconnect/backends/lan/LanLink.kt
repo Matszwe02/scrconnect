@@ -233,16 +233,12 @@ class LanLink(
         }
     }
 
-    /**
-     * A live stream must not queue megabytes behind a link that stopped carrying data: with the Wi-Fi gone quiet, the kernel
-     * would retry for minutes while the window shows a frozen picture. Unacknowledged data older than this ends the
-     * connection, which ends the session, and the computer then offers to start a new one.
-     */
+    // A stalled link ends live streams instead of queueing megabytes
     private fun limitStall(socket: Socket) {
         runCatching {
-            socket.sendBufferSize = STREAM_SEND_BUFFER
+            socket.sendBufferSize = 128 * 1024
             ParcelFileDescriptor.fromSocket(socket).use {
-                Os.setsockoptInt(it.fileDescriptor, OsConstants.IPPROTO_TCP, TCP_USER_TIMEOUT, STREAM_STALL_TIMEOUT_MS)
+                Os.setsockoptInt(it.fileDescriptor, OsConstants.IPPROTO_TCP, 18 /* TCP_USER_TIMEOUT */, 10_000)
             }
         }.onFailure { Log.w(TAG, "Could not limit stalls of the stream socket", it) }
     }
@@ -272,8 +268,5 @@ class LanLink(
         private const val TAG = "LanLink"
         private const val MAX_PACKET_SIZE: Int = 32 * 1024 * 1024
         private const val PAYLOAD_BUFFER_SIZE: Int = 256 * 1024
-        private const val STREAM_SEND_BUFFER: Int = 128 * 1024
-        private const val STREAM_STALL_TIMEOUT_MS: Int = 10_000
-        private const val TCP_USER_TIMEOUT: Int = 18 // not in OsConstants
     }
 }

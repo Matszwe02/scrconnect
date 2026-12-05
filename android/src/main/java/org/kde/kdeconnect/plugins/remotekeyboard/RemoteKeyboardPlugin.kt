@@ -44,8 +44,7 @@ class RemoteKeyboardPlugin : Plugin() {
 
     override val minSdk: Int = Build.VERSION_CODES.O
 
-    override fun adbGrantCommands(optional: Boolean): List<String> =
-        if (optional) super.adbGrantCommands(optional) else AdbGrant.accessibility(context)
+    override val adbRequiredGrant = AdbGrant::accessibility
 
     override val permissionExplanationDialog: DialogFragment
         get() = StartActivityAlertDialogFragment.Builder()
@@ -96,7 +95,7 @@ class RemoteKeyboardPlugin : Plugin() {
     }
 
     override fun onPacketReceived(np: NetworkPacket): Boolean {
-        if (device.getPlugin<InputDevicesReceiverPlugin>()?.isLeapInput(np) == true) return false // injected through the shell instead
+        if (device.getPlugin<InputDevicesReceiverPlugin>()?.isSharedInput(np) == true) return false // injected through the shell instead
         // Check if this package is for the Mouse Receiver
         if (!(np.has("key") || np.has("specialKey"))) {
             return false

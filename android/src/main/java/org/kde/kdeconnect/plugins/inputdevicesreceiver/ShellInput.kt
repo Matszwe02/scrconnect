@@ -17,11 +17,7 @@ import org.kde.kdeconnect.KdeConnectAccessibilityService
 import org.kde.kdeconnect.scrcpy.ScrcpyControl
 import org.kde.kdeconnect.scrcpy.ShellBridge
 
-/**
- * Exact input from the computer, injected as the shell user through the [ShellBridge]: the mouse as scrcpy mouse events,
- * keys through a virtual USB keyboard. This class owns the pointer position; the accessibility service only draws it.
- * [exitEdge] is the computer's edge the pointer left through (Qt::Edge), [along] the position along it, 0..1.
- */
+/** Injects the computer's input as the shell user: mouse as scrcpy events, keys via a virtual USB keyboard. */
 class ShellInput(context: Context, private val exitEdge: Int, along: Float, private val user: String) {
     private val app = context.applicationContext
     private val displays = app.getSystemService(DisplayManager::class.java)
@@ -110,7 +106,6 @@ class ShellInput(context: Context, private val exitEdge: Int, along: Float, priv
         return null
     }
 
-    /** Moves the pointer along the edge it left through, which never takes it out. */
     fun nudge(by: Float) {
         if (exitEdge == LEFT || exitEdge == RIGHT) move(0f, by) else move(by, 0f)
     }
@@ -120,7 +115,7 @@ class ShellInput(context: Context, private val exitEdge: Int, along: Float, priv
             BTN_LEFT -> ScrcpyControl.BUTTON_PRIMARY
             BTN_RIGHT -> ScrcpyControl.BUTTON_SECONDARY
             else -> {
-                NAVIGATION_KEYS[code]?.let { key(it, down) }
+                NAVIGATION_KEYS[code]?.let { ShellBridge.send(ScrcpyControl.keycode(if (down) ScrcpyControl.ACTION_DOWN else ScrcpyControl.ACTION_UP, it)) }
                 return
             }
         }
@@ -131,9 +126,6 @@ class ShellInput(context: Context, private val exitEdge: Int, along: Float, priv
     fun scroll(h: Float, v: Float) {
         ShellBridge.send(ScrcpyControl.scroll(x.toInt(), y.toInt(), metrics.widthPixels, metrics.heightPixels, h, v, buttons))
     }
-
-    private fun key(keycode: Int, down: Boolean) =
-        ShellBridge.send(ScrcpyControl.keycode(if (down) ScrcpyControl.ACTION_DOWN else ScrcpyControl.ACTION_UP, keycode))
 
     fun evdevKey(evdev: Int, down: Boolean) {
         val usage = EVDEV_TO_HID[evdev] ?: return
@@ -159,7 +151,6 @@ class ShellInput(context: Context, private val exitEdge: Int, along: Float, priv
         keyboardReport()
     }
 
-    /** Boot keyboard report: modifier bits, a reserved byte, up to six keys (0x01 = too many keys). */
     private fun keyboardReport() {
         val report = ByteArray(8)
         modifiers.forEachIndexed { i, down -> if (down) report[0] = (report[0].toInt() or (1 shl i)).toByte() }
@@ -176,11 +167,9 @@ class ShellInput(context: Context, private val exitEdge: Int, along: Float, priv
 
         const val BTN_LEFT = 0x110
         const val BTN_RIGHT = 0x111
-        const val BTN_MIDDLE = 0x112
-        const val BTN_SIDE = 0x113
-        const val BTN_EXTRA = 0x114
 
-        private val NAVIGATION_KEYS = mapOf(BTN_MIDDLE to 3, BTN_SIDE to 4, BTN_EXTRA to 187) // KEYCODE_HOME, _BACK, _APP_SWITCH
+        // BTN_MIDDLE, BTN_SIDE, BTN_EXTRA -> KEYCODE_HOME, _BACK, _APP_SWITCH
+        private val NAVIGATION_KEYS = mapOf(0x112 to 3, 0x113 to 4, 0x114 to 187)
         private const val KEYBOARD_ID = 0x4b43
         private const val PREF_LAYOUT_HINT = "shellinput_keyboard_hint_shown"
 

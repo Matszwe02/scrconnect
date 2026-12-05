@@ -50,8 +50,7 @@ class SftpPlugin : Plugin(), OnSharedPreferenceChangeListener {
     }
 
     // Folders picked one by one (before Android 11) are the user's choice alone
-    override fun adbGrantCommands(optional: Boolean): List<String> =
-        if (!optional && SimpleSftpServer.SUPPORTS_NATIVEFS) AdbGrant.allFilesAccess(context) else super.adbGrantCommands(optional)
+    override val adbRequiredGrant = AdbGrant::allFilesAccess.takeIf { SimpleSftpServer.SUPPORTS_NATIVEFS }
 
     override val permissionExplanationDialog: AlertDialogFragment
         get() = if (SimpleSftpServer.SUPPORTS_NATIVEFS) {

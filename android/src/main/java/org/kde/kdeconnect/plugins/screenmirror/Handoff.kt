@@ -11,10 +11,7 @@ import android.content.pm.PackageManager
 import org.kde.kdeconnect.scrcpy.ScrcpySession
 import org.kde.kdeconnect.scrcpy.SelfAdb
 
-/**
- * Moves apps between the phone's screen and mirror windows with shell commands: `cmd activity display move-stack` up to
- * Android 11; Android 12 removed it, there the activity is started on the other display, which brings its task over.
- */
+/** Moves apps between the phone's screen and mirror windows via shell (move-stack up to Android 11, else a restart there). */
 object Handoff {
     data class Task(val packageName: String, val id: Int, val component: String?)
 
@@ -25,7 +22,7 @@ object Handoff {
     private val COMPONENT = Regex("[A-Za-z][\\w.]*/[\\w.$]+")
     private val DISPLAY = Regex("displayId=(\\d+)")
 
-    // The ADB library sometimes loses a short command's reply: the second try nearly always gets it
+    // The ADB library sometimes loses a short reply
     private fun shell(context: Context, command: String): String? {
         repeat(2) { runCatching { return SelfAdb.shell(context, "$command 2>&1") } }
         return null
@@ -38,7 +35,6 @@ object Handoff {
             ?.activityInfo?.packageName,
     )
 
-    /** The output of `cmd activity stack list`, null when there is no answer. */
     fun stacks(context: Context): String? = shell(context, "cmd activity stack list")
 
     fun top(context: Context, displayId: Int): Task? = top(context, stacks(context).orEmpty(), displayId)
@@ -55,7 +51,6 @@ object Handoff {
         return null
     }
 
-    /** The display that shows the task, in an output of [stacks]; null when the task is not there. */
     fun displayOf(stacks: String, taskId: Int): Int? {
         val task = Regex("(?m)^\\s*taskId=$taskId:")
         val stack = stacks.split(STACK).firstOrNull { task.containsMatchIn(it) } ?: return null
@@ -68,17 +63,16 @@ object Handoff {
         }
 
     fun find(context: Context, packageName: String): Task? =
-        Regex("taskId=(\\d+): ${Regex.escape(packageName)}/").find(shell(context, "cmd activity stack list").orEmpty())?.let {
+        Regex("taskId=(\\d+): ${Regex.escape(packageName)}/").find(stacks(context).orEmpty())?.let {
             Task(packageName, it.groupValues[1].toInt(), null)
         }
 
-    // Only task list entries ("* Task{" from Android 11, "* TaskRecord{" before): other lines keep naming a task after it is gone
+    // Only task list entries: other lines keep naming a task after it is gone
     fun exists(context: Context, taskId: Int): Boolean =
-        shell(context, "dumpsys activity activities | grep -F '* Task'")?.let { Regex("(?m)^\\s*\\* Task\\w*\\{\\S+ #$taskId\\b").containsMatchIn(it) } ?: true // no answer: not gone
+        shell(context, "dumpsys activity activities | grep -F '* Task'")?.let { Regex("(?m)^\\s*\\* Task\\w*\\{\\S+ #$taskId\\b").containsMatchIn(it) } ?: true
 
     private fun ok(out: String?) = out != null && listOf("Error", "Exception", "Unknown").none { out.contains(it, ignoreCase = true) }
 
-    /** Brings the activity's task to the front (FLAG_ACTIVITY_REORDER_TO_FRONT), on [displayId] or where it is. */
     private fun start(context: Context, component: String?, displayId: Int? = null): Boolean {
         val name = component?.takeIf { COMPONENT.matches(it) } ?: return false
         return ok(shell(context, "am start ${displayId?.let { "--display $it " }.orEmpty()}-n '$name' -f 0x20000"))

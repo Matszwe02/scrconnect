@@ -7,7 +7,6 @@
 #include "mirrorwindow.h"
 
 #include "mirrordrag.h"
-#include "mirrordragout.h"
 
 #include <KLocalizedString>
 
@@ -15,6 +14,10 @@
 #include <QClipboard>
 #include <QCursor>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusInterface>
+#include <QDBusReply>
+#include <QDir>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMimeData>
@@ -26,11 +29,8 @@ using namespace Qt::StringLiterals;
 
 namespace
 {
-const QString kService = u"org.kde.kdeconnect"_s;
+const QString kKWin = u"org.kde.KWin"_s;
 const QSize kMinimumSize(200, 200);
-constexpr int kDragOutMargin = 24;
-constexpr int kGhostLifetimeMs = 15000;
-constexpr int kSnapGuard = 150; // pixels from the phone's edge within which a dragged window cannot tile
 // Qt key -> Android keycode, for the keys that do not produce text
 const QHash<int, int> kKeys = {
     {Qt::Key_Return, 66},
@@ -54,16 +54,99 @@ int androidMetaState(Qt::KeyboardModifiers modifiers)
     return (modifiers & Qt::ShiftModifier ? 0x1 : 0) | (modifiers & Qt::AltModifier ? 0x2 : 0) | (modifiers & Qt::ControlModifier ? 0x1000 : 0)
         | (modifiers & Qt::MetaModifier ? 0x10000 : 0);
 }
+
+bool isWayland()
+{
+    return QGuiApplication::platformName().startsWith("wayland"_L1);
+}
+
+QString ghostService(const QString &token)
+{
+    return u"org.kde.kdeconnect.mirror.ghost"_s + token;
+}
+
+// KWin 6 scripting API: https://develop.kde.org/docs/plasma/kwin/api/
+const char kScript[] = R"(
+const pid = %1, edge = %2, viewer = "%4", path = "%5", iface = "%6", method = "%7";
+let follow = %3;
+
+function screenAt(p) {
+    return workspace.screens.find(s => p.x >= s.geometry.x && p.x < s.geometry.x + s.geometry.width
+                                       && p.y >= s.geometry.y && p.y < s.geometry.y + s.geometry.height);
+}
+
+function distanceToPhoneEdge(p) {
+    const screen = screenAt(p);
+    if (!screen) {
+        return -1;
+    }
+    const r = screen.geometry;
+    let distance, outside;
+    if (edge === 2) {
+        distance = p.x - r.x; outside = {x: r.x - 1, y: p.y};
+    } else if (edge === 4) {
+        distance = r.x + r.width - 1 - p.x; outside = {x: r.x + r.width, y: p.y};
+    } else if (edge === 1) {
+        distance = p.y - r.y; outside = {x: p.x, y: r.y - 1};
+    } else {
+        distance = r.y + r.height - 1 - p.y; outside = {x: p.x, y: r.y + r.height};
+    }
+    return screenAt(outside) ? -1 : distance;
+}
+
+function watch(window) {
+    if (window.pid !== pid || !window.normalWindow) {
+        return;
+    }
+    if (follow) {
+        follow = false;
+        const place = () => {
+            const cursor = workspace.cursorPos;
+            const g = window.frameGeometry;
+            window.frameGeometry = {x: Math.round(cursor.x - g.width / 2), y: cursor.y - 12, width: g.width, height: g.height};
+            workspace.activeWindow = window;
+            workspace.slotWindowMove();
+        };
+        if (window.frameGeometry.width > 1) {
+            place();
+        } else {
+            const once = () => {
+                if (window.frameGeometry.width > 1) {
+                    window.frameGeometryChanged.disconnect(once);
+                    place();
+                }
+            };
+            window.frameGeometryChanged.connect(once);
+        }
+    }
+    if (edge) {
+        let armed = false;
+        window.interactiveMoveResizeStarted.connect(() => armed = false);
+        window.interactiveMoveResizeStepped.connect(() => {
+            const distance = distanceToPhoneEdge(workspace.cursorPos);
+            if (distance > 100) {
+                armed = true;
+            } else if (armed && distance >= 0 && distance <= 1) {
+                armed = false;
+                callDBus(viewer, path, iface, method);
+            }
+        });
+    }
+}
+
+workspace.windowList().forEach(watch);
+workspace.windowAdded.connect(watch);
+)";
 }
 
 MirrorWindow::MirrorWindow(const MirrorOptions &options)
     : m_options(options)
     , m_plugin(options.deviceId)
-    , m_daemonWatcher(kService, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForOwnerChange)
+    , m_daemonWatcher(u"org.kde.kdeconnect"_s, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForOwnerChange)
     , m_drag(new MirrorDrag(m_plugin, options.deviceId, this))
     , m_dragOut(new MirrorDragOut(m_plugin, this))
 {
-    // These calls run on the GUI thread: an unresponsive daemon must not freeze the window for the default 25 s each
+    // Short timeout: these calls block the GUI thread
     m_plugin.setTimeout(3000);
     setWindowTitle(options.label.isEmpty() ? i18n("Phone") : options.label);
     setAttribute(Qt::WA_OpaquePaintEvent);
@@ -80,20 +163,29 @@ MirrorWindow::MirrorWindow(const MirrorOptions &options)
     connect(&m_daemonWatcher, &QDBusServiceWatcher::serviceOwnerChanged, this, [this](const QString &, const QString &, const QString &newOwner) {
         if (newOwner.isEmpty()) {
             m_retryTimer.stop();
-            m_sessionId.clear(); // the daemon took the session with it
+            m_sessionId.clear();
             m_socket.abort();
             endSession(i18n("KDE Connect stopped. This window continues when it is back."));
         } else if (m_ended) {
             start();
         }
     });
-    m_retryTimer.setSingleShot(true);
-    m_retryTimer.setInterval(3000);
-    connect(&m_retryTimer, &QTimer::timeout, this, &MirrorWindow::start);
-    m_resizeTimer.setSingleShot(true);
-    m_resizeTimer.setInterval(150);
-    connect(&m_resizeTimer, &QTimer::timeout, this, [this] {
+    auto setUp = [this](QTimer &timer, int milliseconds, auto onTimeout) {
+        timer.setSingleShot(true);
+        timer.setInterval(milliseconds);
+        timer.callOnTimeout(this, onTimeout);
+    };
+    setUp(m_retryTimer, 3000, &MirrorWindow::start);
+    setUp(m_resizeTimer, 150, [this] {
         appMode() ? sendDisplaySize() : fitToPicture();
+    });
+    setUp(m_hintTimer, 0, [this] {
+        m_hint.clear();
+        update();
+    });
+    setUp(m_dragTimer, 500, [this] {
+        m_dragArmed = false;
+        lockSize(false);
     });
 
     connect(&m_socket, &QLocalSocket::readyRead, this, &MirrorWindow::readVideo);
@@ -101,17 +193,6 @@ MirrorWindow::MirrorWindow(const MirrorOptions &options)
         if (!m_sessionId.isEmpty()) {
             endSession(m_image.isNull() ? i18n("The phone stopped before showing anything.") : i18n("Mirroring ended."));
         }
-    });
-    m_hintTimer.setSingleShot(true);
-    connect(&m_hintTimer, &QTimer::timeout, this, [this] {
-        m_hint.clear();
-        update();
-    });
-    m_dragTimer.setSingleShot(true);
-    m_dragTimer.setInterval(500);
-    connect(&m_dragTimer, &QTimer::timeout, this, [this] {
-        m_dragArmed = false;
-        lockSize(false);
     });
     connect(m_drag, &MirrorDrag::touch, this, &MirrorWindow::sendTouch);
     connect(m_drag, &MirrorDrag::message, this, &MirrorWindow::flash);
@@ -123,42 +204,74 @@ MirrorWindow::MirrorWindow(const MirrorOptions &options)
     QDBusConnection::sessionBus().registerObject(u"/MirrorWindow"_s, this, QDBusConnection::ExportScriptableSlots);
     if (isGhost()) {
         QDBusConnection::sessionBus().registerService(ghostService(options.ghostToken));
-        m_ghostTimer.setSingleShot(true);
-        connect(&m_ghostTimer, &QTimer::timeout, this, &MirrorWindow::dismiss);
-        m_ghostTimer.start(kGhostLifetimeMs);
+        QTimer::singleShot(15000, this, &MirrorWindow::dismiss);
     }
 
     connect(&m_plugin, &ScreenMirrorDeviceDbusInterface::statusChanged, this, &MirrorWindow::onStatus);
-    connect(&m_plugin, &ScreenMirrorDeviceDbusInterface::dragStateChanged, this, &MirrorWindow::onDragState);
+    connect(&m_plugin, &ScreenMirrorDeviceDbusInterface::dragStateChanged, this, [this](const QString &sessionId, const QString &state, bool accepted) {
+        if (sessionId == m_sessionId && !state.startsWith("out_"_L1)) {
+            m_drag->onState(state, accepted);
+        }
+    });
 }
 
 MirrorWindow::~MirrorWindow()
 {
     stopSession();
+    if (!m_kwinScript.isEmpty()) {
+        QDBusInterface(kKWin, u"/Scripting"_s, u"org.kde.kwin.Scripting"_s).call(QDBus::NoBlock, u"unloadScript"_s, m_kwinScript);
+    }
+}
+
+bool MirrorWindow::loadKWinScript()
+{
+    if (!QDBusConnection::sessionBus().interface()->isServiceRegistered(kKWin)) {
+        return false;
+    }
+    m_kwinFile.setFileTemplate(QDir::tempPath() + u"/kdeconnect-mirror-XXXXXX.js"_s);
+    if (!m_kwinFile.open()) {
+        return false;
+    }
+    m_kwinFile.write(QString::fromLatin1(kScript)
+                         .arg(QCoreApplication::applicationPid())
+                         .arg(m_phoneEdge)
+                         .arg(m_options.followPointer ? u"true"_s : u"false"_s)
+                         .arg(QDBusConnection::sessionBus().baseService(), u"/MirrorWindow"_s, u"org.kde.kdeconnect.mirror.window"_s, u"returnToPhone"_s)
+                         .toUtf8());
+    m_kwinFile.flush();
+
+    const QString name = u"kdeconnect-mirror-%1"_s.arg(QCoreApplication::applicationPid());
+    QDBusInterface scripting(kKWin, u"/Scripting"_s, u"org.kde.kwin.Scripting"_s);
+    scripting.call(u"unloadScript"_s, name);
+    const QDBusReply<int> id = scripting.call(u"loadScript"_s, m_kwinFile.fileName(), name);
+    if (!id.isValid() || id.value() < 0) {
+        return false;
+    }
+    m_kwinScript = name;
+    QDBusInterface(kKWin, u"/Scripting/Script%1"_s.arg(id.value()), u"org.kde.kwin.Script"_s).call(u"run"_s);
+    return true;
 }
 
 void MirrorWindow::start()
 {
     stopSession();
-    m_ended = false; // after stopSession(), whose disconnect would set it
+    m_ended = false;
     m_parser = Scrcpy::VideoParser();
     m_decoder.close();
     m_image = QImage();
     m_frameSize = {};
-    m_phoneEdge = m_plugin.phoneEdge().value(); // value() waits for the reply, and is 0 when there is none
-    if (appMode() && KWinScript::isWayland() && !m_kwin) {
-        m_kwin = std::make_unique<KWinScript>();
-        if (KWinScript::isAvailable() && m_kwin->load(m_followPointer, m_phoneEdge, u"/MirrorWindow"_s, u"org.kde.kdeconnect.mirror.window"_s, u"returnToPhone"_s)) {
-            m_followPointer = false;
+    m_phoneEdge = m_plugin.phoneEdge().value();
+    if (appMode() && isWayland() && !std::exchange(m_kwinTried, true)) {
+        if (loadKWinScript()) {
+            m_options.followPointer = false;
         } else {
-            m_hint = i18n("On this desktop, Alt+P sends the app back to the phone (or Ctrl+right click, Move to the phone).");
-            m_hintTimer.start(8000);
+            flash(i18n("On this desktop, Alt+P sends the app back to the phone (or Ctrl+right click, Move to the phone)."), 8000);
         }
     }
     if (isGhost()) {
-        return; // blank, and following the pointer, until attach()
+        return;
     }
-    m_screenOff = m_plugin.screenOffDefault(appMode() ? u"app"_s : u"screen"_s).value();
+    m_screenOff = false;
     if (!m_options.attachSession.isEmpty()) {
         m_sessionId = std::exchange(m_options.attachSession, {});
         m_sentDisplaySize = {};
@@ -180,7 +293,7 @@ void MirrorWindow::start()
 
 void MirrorWindow::stopSession()
 {
-    const QString id = std::exchange(m_sessionId, {}); // before the abort: its disconnected() must stay silent
+    const QString id = std::exchange(m_sessionId, {});
     m_socket.abort();
     if (!id.isEmpty()) {
         m_plugin.stopSession(id);
@@ -205,26 +318,16 @@ void MirrorWindow::onStatus(const QString &sessionId, const QString &state, cons
                         message));
         m_sessionId.clear();
         m_retryTimer.start();
-    } else if (state == "screen_off"_L1) {
+    } else if (state == "screen_off"_L1 || state == "screen_on"_L1) {
         m_hintTimer.stop();
-        m_hint = i18n("The phone's screen is off. Right-click here to turn it on.");
-        update();
-    } else if (state == "screen_on"_L1) {
-        m_hint.clear();
+        m_hint = state == "screen_off"_L1 ? i18n("The phone's screen is off. Alt+B turns it on.") : QString();
         update();
     } else if (state == "error"_L1) {
         m_sessionId.clear();
         endSession(i18n("The phone reported an error:\n%1", message));
     } else if (state == "moved_to_phone"_L1) {
-        // The app was opened on the phone, and left this window's display: nothing would show here any more. Closing stops the
-        // session, which the phone kept going until now
         close();
     }
-}
-
-QString MirrorWindow::ghostService(const QString &token)
-{
-    return u"org.kde.kdeconnect.mirror.ghost"_s + token;
 }
 
 void MirrorWindow::attach(const QString &sessionId, const QString &packageName, const QString &label)
@@ -232,7 +335,6 @@ void MirrorWindow::attach(const QString &sessionId, const QString &packageName, 
     if (!isGhost()) {
         return;
     }
-    m_ghostTimer.stop();
     QDBusConnection::sessionBus().unregisterService(ghostService(m_options.ghostToken));
     m_options.ghostToken.clear();
     m_options.packageName = packageName;
@@ -260,14 +362,11 @@ void MirrorWindow::returnToPhone()
     close();
 }
 
-/**
- * An app window goes back to the phone when the pointer dragging it reaches the phone's screen edge, after having been
- * away from it during this drag. X11 only: on Plasma Wayland the KWin script does it.
- */
+// X11: an app window dragged to the phone's screen edge goes back to the phone (KWin script on Wayland)
 void MirrorWindow::moveEvent(QMoveEvent *event)
 {
     QWidget::moveEvent(event);
-    if (!appMode() || !m_phoneEdge || !isVisible() || KWinScript::isWayland()) {
+    if (!appMode() || !m_phoneEdge || !isVisible() || isWayland()) {
         return;
     }
     m_dragTimer.start();
@@ -277,7 +376,6 @@ void MirrorWindow::moveEvent(QMoveEvent *event)
         return;
     }
     const QRect r = screen->geometry();
-    // How far the pointer is from the phone's edge of its screen, and the point just past that edge
     const QPoint step = m_phoneEdge == Qt::LeftEdge ? QPoint(-1, 0) : m_phoneEdge == Qt::RightEdge ? QPoint(1, 0) : m_phoneEdge == Qt::TopEdge ? QPoint(0, -1) : QPoint(0, 1);
     const QPoint edge = QPoint(step.x() < 0 ? r.left() : step.x() > 0 ? r.right() : pointer.x(), step.y() < 0 ? r.top() : step.y() > 0 ? r.bottom() : pointer.y());
     const int distance = QPoint::dotProduct(edge - pointer, step);
@@ -285,9 +383,8 @@ void MirrorWindow::moveEvent(QMoveEvent *event)
         lockSize(false);
         return;
     }
-    // Window managers (Cinnamon) offer to tile a window dragged to the edge, and that preview would stay on screen after the
-    // window went to the phone. Only resizable windows tile.
-    lockSize(distance <= kSnapGuard);
+    // Fixed size near the edge, or the WM's tiling preview stays on screen
+    lockSize(distance <= 150);
     if (distance > 100) {
         m_dragArmed = true;
     } else if (m_dragArmed && distance <= 1) {
@@ -297,10 +394,6 @@ void MirrorWindow::moveEvent(QMoveEvent *event)
 
 void MirrorWindow::lockSize(bool lock)
 {
-    if (lock == m_sizeLocked) {
-        return;
-    }
-    m_sizeLocked = lock;
     setMinimumSize(lock ? size() : kMinimumSize);
     setMaximumSize(lock ? size() : QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX));
 }
@@ -332,9 +425,8 @@ void MirrorWindow::readVideo()
         }
     }
     if (!m_parser.error().isEmpty()) {
-        const QString error = m_parser.error();
         stopSession();
-        endSession(error);
+        endSession(m_parser.error());
     }
 }
 
@@ -375,10 +467,9 @@ QPoint MirrorWindow::framePosition(QPointF position) const
 
 void MirrorWindow::paintEvent(QPaintEvent *)
 {
-    if (std::exchange(m_followPointer, false)) {
-        // Mapped now. Wayland refuses the move unless the window was pressed: nothing happens there.
+    if (std::exchange(m_options.followPointer, false)) {
         QMetaObject::invokeMethod(this, [this] {
-            if (!KWinScript::isWayland()) {
+            if (!isWayland()) {
                 const QPoint pointer = QCursor::pos();
                 move(pointer.x() - width() / 2, pointer.y() - 12);
             }
@@ -417,10 +508,7 @@ void MirrorWindow::fitToPicture()
     if (m_frameSize.isEmpty() || isMaximized() || isFullScreen()) {
         return;
     }
-    QSize size = m_frameSize.scaled(width(), QWIDGETSIZE_MAX, Qt::KeepAspectRatio);
-    if (screen() && size.height() > screen()->availableGeometry().height() * 0.92) {
-        size = m_frameSize.scaled(QWIDGETSIZE_MAX, int(screen()->availableGeometry().height() * 0.92), Qt::KeepAspectRatio);
-    }
+    const QSize size = m_frameSize.scaled(width(), screen() ? int(screen()->availableGeometry().height() * 0.92) : QWIDGETSIZE_MAX, Qt::KeepAspectRatio);
     if (qAbs(size.width() - width()) > 1 || qAbs(size.height() - height()) > 1) {
         resize(size);
     }
@@ -436,7 +524,7 @@ QSize MirrorWindow::displaySize() const
 
 void MirrorWindow::sendDisplaySize()
 {
-    // The phone drops control messages until the stream is up, and may round the size: compare with what was asked last
+    // The phone may round the size: compare with what was asked last
     if (m_frameSize.isEmpty() || displaySize() == m_sentDisplaySize) {
         return;
     }
@@ -456,7 +544,7 @@ void MirrorWindow::sendTouch(quint8 action, QPointF position)
     }
 }
 
-// Left: touch; right: back, or the screen on; middle: home
+// Left: touch; right: a mouse right click; middle: home
 void MirrorWindow::mouseButton(QMouseEvent *event, bool down)
 {
     const quint8 action = down ? Scrcpy::Android::ActionDown : Scrcpy::Android::ActionUp;
@@ -468,8 +556,8 @@ void MirrorWindow::mouseButton(QMouseEvent *event, bool down)
             return;
         }
         sendTouch(action, event->position());
-    } else if (event->button() == Qt::RightButton) {
-        send(Scrcpy::backOrScreenOn(action));
+    } else if (event->button() == Qt::RightButton && !m_frameSize.isEmpty()) {
+        send(Scrcpy::injectTouch(action, framePosition(event->position()), m_frameSize, Scrcpy::Android::ButtonSecondary));
     } else if (event->button() == Qt::MiddleButton) {
         sendKey(Scrcpy::Android::KeycodeHome, down);
     }
@@ -488,8 +576,7 @@ void MirrorWindow::mouseMoveEvent(QMouseEvent *event)
 {
     if (m_touching) {
         sendTouch(Scrcpy::Android::ActionMove, event->position());
-        // A little beyond the window, so that a swipe ending at its edge is not taken for a drag out
-        m_dragOut->move(m_sessionId, event->position(), !QRectF(rect()).adjusted(-kDragOutMargin, -kDragOutMargin, kDragOutMargin, kDragOutMargin).contains(event->position()));
+        m_dragOut->move(m_sessionId, event->position(), !QRectF(rect()).adjusted(-24, -24, 24, 24).contains(event->position()));
     }
 }
 
@@ -563,7 +650,7 @@ void MirrorWindow::keyReleaseEvent(QKeyEvent *event)
 void MirrorWindow::contextMenuEvent(QContextMenuEvent *event)
 {
     if (event->reason() == QContextMenuEvent::Mouse && !(event->modifiers() & Qt::ControlModifier)) {
-        return; // a plain right click is "back" on the phone
+        return;
     }
     QMenu menu(this);
     QAction *off = menu.addAction(i18n("Phone screen off"), QKeySequence(Qt::CTRL | Qt::Key_O));
@@ -608,17 +695,6 @@ void MirrorWindow::dropEvent(QDropEvent *event)
 {
     event->acceptProposedAction();
     m_drag->drop(event->position());
-}
-
-void MirrorWindow::onDragState(const QString &sessionId, const QString &state, bool accepted)
-{
-    if (state.startsWith("out_"_L1)) {
-        m_dragOut->onState(sessionId, state);
-        return;
-    }
-    if (sessionId == m_sessionId) {
-        m_drag->onState(state, accepted);
-    }
 }
 
 void MirrorWindow::closeEvent(QCloseEvent *event)

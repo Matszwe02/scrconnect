@@ -6,10 +6,7 @@
 package org.kde.kdeconnect.scrcpy
 
 import java.io.ByteArrayOutputStream
-import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.io.IOException
-import java.io.InputStream
 import java.nio.ByteBuffer
 
 /** Control messages of scrcpy 5 (server/.../ControlMessageReader.java), big endian. */
@@ -35,7 +32,6 @@ object ScrcpyControl {
     private const val TYPE_START_APP = 16
     private const val TYPE_RESIZE_DISPLAY = 21
 
-    private const val POINTER_ID_MOUSE = -1L
     const val MAX_MESSAGE = 1 shl 20
 
     private val INPUT_TYPES = setOf(TYPE_KEYCODE, TYPE_TEXT, TYPE_TOUCH, TYPE_SCROLL, TYPE_UHID_INPUT)
@@ -48,10 +44,9 @@ object ScrcpyControl {
         else -> false
     }
 
-    /** The action of a touch message, null for any other. */
     fun touchAction(message: ByteArray): Int? = if (message.size > 1 && message[0].toInt() == TYPE_TOUCH) message[1].toInt() else null
 
-    /** Null while [data] does not hold the whole message yet, -1 for an unknown type. */
+    // Null while incomplete, -1 for an unknown type
     fun messageLength(data: ByteArray, at: Int): Int? {
         val available = data.size - at
         fun u8(offset: Int): Int? = if (offset < available) data[at + offset].toInt() and 0xff else null
@@ -101,7 +96,7 @@ object ScrcpyControl {
 
     fun mouse(action: Int, x: Int, y: Int, width: Int, height: Int, actionButton: Int, buttons: Int) = build(TYPE_TOUCH) {
         writeByte(action)
-        writeLong(POINTER_ID_MOUSE)
+        writeLong(-1) // the mouse's pointer id
         position(x, y, width, height)
         writeShort(if (action == ACTION_UP || action == ACTION_HOVER_MOVE) 0 else 0xffff)
         writeInt(actionButton)
@@ -147,15 +142,11 @@ object ScrcpyControl {
     }
 }
 
-/**
- * Cuts the computer's control stream, which comes in chunks of any size, into whole messages. After an unknown type it
- * hands everything on as it comes ([splitting] false).
- */
+/** Splits the control stream into whole messages; after an unknown type it passes everything through. */
 class ControlSplitter {
     private var pending = ByteArray(0)
 
-    @Volatile
-    var splitting = true
+    @Volatile var splitting = true
         private set
 
     @Synchronized
@@ -177,25 +168,5 @@ class ControlSplitter {
         }
         pending = buffer.copyOfRange(at, buffer.size)
         return messages
-    }
-}
-
-fun readClipboardMessages(input: InputStream, onClipboard: (String) -> Unit) {
-    val data = DataInputStream(input)
-    while (true) {
-        when (val type = data.read()) {
-            -1 -> return
-            0 -> {
-                val length = data.readInt()
-                if (length !in 0..ScrcpyControl.MAX_MESSAGE) throw IOException("Corrupt device message")
-                onClipboard(String(ByteArray(length).also { data.readFully(it) }, Charsets.UTF_8))
-            }
-            1 -> data.readLong()
-            2 -> {
-                data.readUnsignedShort()
-                data.readFully(ByteArray(data.readUnsignedShort()))
-            }
-            else -> throw IOException("Unknown device message $type")
-        }
     }
 }

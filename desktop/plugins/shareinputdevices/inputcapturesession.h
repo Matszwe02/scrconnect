@@ -9,10 +9,9 @@
 #include <QDBusObjectPath>
 #include <QLine>
 #include <QObject>
+#include <QStringList>
 
 #include <memory>
-
-#include "inputcapturebackend.h"
 
 class OrgFreedesktopPortalInputCaptureInterface;
 class QSocketNotifier;
@@ -20,6 +19,36 @@ class OrgFreedesktopPortalSessionInterface;
 class Xkb;
 struct ei;
 struct ei_event;
+
+// Captures pointer and keyboard at a screen edge: the portal (InputCaptureSession), or X11InputCapture
+class InputCaptureBackend : public QObject
+{
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    virtual void setBarrierEdge(Qt::Edge edge) = 0;
+    virtual void release(const QPointF &position) = 0;
+    bool isActive() const
+    {
+        return m_active;
+    }
+
+Q_SIGNALS:
+    void started(const QLine &barrier, const QPointF &delta);
+    // X11 only: the pointer left while dragging local files or text
+    void dragTaken(const QStringList &files, const QString &text);
+    void mouseMove(double dx, double dy);
+    void mouseButton(int button, bool pressed); // Linux button code
+    void scrollDelta(double dx, double dy);
+    void scrollDiscrete(int dx, int dy);
+    void key(Qt::Key key, Qt::KeyboardModifiers modifiers, const QString &text);
+    void keyEvent(int evdev, bool pressed); // every key, modifiers included
+    void escapeRequested(); // hotkey, screen locked...
+    void unavailable();
+
+protected:
+    bool m_active = false;
+};
 
 class InputCaptureSession : public InputCaptureBackend
 {
@@ -30,10 +59,6 @@ public:
 
     void setBarrierEdge(Qt::Edge edge) override;
     void release(const QPointF &position) override;
-    bool isActive() const override
-    {
-        return m_active;
-    }
 
 private:
     void getZones();
@@ -59,7 +84,6 @@ private:
     uint m_currentZoneSet = 0;
     QList<QRect> m_currentZones;
     uint m_currentActivationId = 0;
-    bool m_active = false; // between the portal's Activated and Deactivated signals
     uint m_currentEisSequence = 0;
     QList<ei_event *> queuedEiEvents;
     std::unique_ptr<QSocketNotifier> m_eiNotifier;

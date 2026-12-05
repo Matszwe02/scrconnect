@@ -316,7 +316,7 @@ void InputCaptureSession::deactivated(const QDBusObjectPath &sessionHandle, cons
     }
 }
 
-void InputCaptureSession::disabled(const QDBusObjectPath &sessionHandle, const QVariantMap &options)
+void InputCaptureSession::disabled(const QDBusObjectPath &sessionHandle, const QVariantMap &)
 {
     if (!m_session || sessionHandle.path() != m_session->path()) {
         return;

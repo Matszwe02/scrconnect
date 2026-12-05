@@ -7,7 +7,6 @@
 #pragma once
 
 #include <QLine>
-#include <QElapsedTimer>
 #include <QObject>
 #include <QPointF>
 #include <QTimer>
@@ -30,17 +29,14 @@ public:
 private:
     Qt::Edge configuredEdge() const;
     void sendInput(QVariantMap input);
-    /** Takes the pointer and keyboard back from the phone, whatever it is doing. */
     void giveBack();
     InputCaptureBackend *m_inputCaptureSession = nullptr;
     PhoneDrag *m_phoneDrag = nullptr;
     QLine m_activatedBarrier;
     QPointF m_lastReleasePosition;
-    bool m_shellInput = false; // the phone injects through the shell: it understands exact buttons and key codes
+    bool m_shellInput = false; // the phone injects exact buttons and key codes
     bool m_setupNotified = false;
     double m_pointerSpeed = 1;
-    // While the pointer is captured the phone must keep showing signs of life; if it stops (link lost, app hung, ADB
-    // bridge stuck) nobody could ever hand the pointer back, so this computer takes it back by itself.
+    // Takes the pointer back when the phone goes silent
     QTimer m_watchdog;
-    QElapsedTimer m_lastPhonePacket;
 };

@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
  */
 
-// Plays raw 48 kHz stereo 16-bit PCM read from stdin. It is a process of its own because the audio backend can crash when
-// an output device disappears (bluetooth headphones disconnecting), and that must not take the daemon down with it.
+// Plays 48 kHz stereo s16 PCM from stdin; separate so an audio backend crash cannot take the daemon down
 
 #include <QAudioFormat>
 #include <QAudioSink>
@@ -25,13 +24,12 @@ public:
         connect(&m_notifier, &QSocketNotifier::activated, this, &Player::readInput);
         connect(&m_devices, &QMediaDevices::audioOutputsChanged, this, &Player::openSink);
         m_retry.setSingleShot(true);
-        m_retry.setInterval(1000);
-        connect(&m_retry, &QTimer::timeout, this, &Player::openSink);
+        m_retry.callOnTimeout(this, &Player::openSink);
         openSink();
     }
 
 private:
-    void closeSink()
+    void openSink()
     {
         m_output = nullptr;
         if (m_sink) {
@@ -39,11 +37,6 @@ private:
             m_sink->stop();
             delete std::exchange(m_sink, nullptr);
         }
-    }
-
-    void openSink()
-    {
-        closeSink();
         const QAudioDevice device = QMediaDevices::defaultAudioOutput();
         if (device.isNull()) {
             return;
@@ -57,7 +50,7 @@ private:
         connect(m_sink, &QAudioSink::stateChanged, this, [this](QAudio::State state) {
             if (state == QAudio::StoppedState && m_sink->error() != QAudio::NoError) {
                 m_output = nullptr;
-                m_retry.start();
+                m_retry.start(1000);
             }
         });
         m_output = m_sink->start();
@@ -68,12 +61,12 @@ private:
         char buffer[1 << 16];
         const ssize_t read = ::read(STDIN_FILENO, buffer, sizeof(buffer));
         if (read <= 0) {
-            QCoreApplication::quit(); // the daemon closed the pipe or is gone
+            QCoreApplication::quit();
             return;
         }
         m_pending.append(buffer, read);
         const qsizetype size = m_pending.size() & ~qsizetype(3); // whole stereo samples only, or the channels swap
-        // Late audio is dropped rather than queued, to stay in sync with the picture
+        // Drop late audio to stay in sync
         if (m_output && size <= m_sink->bytesFree()) {
             m_output->write(m_pending.constData(), size);
         }

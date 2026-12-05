@@ -5,7 +5,9 @@
  */
 package org.kde.kdeconnect.scrcpy
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.util.Log
 import io.github.muntashirakon.adb.AdbStream
 import java.io.Closeable
@@ -18,14 +20,18 @@ import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import org.kde.kdeconnect.Device
+import org.kde.kdeconnect.NetworkPacket
+import org.kde.kdeconnect.plugins.Plugin
+import org.kde.kdeconnect_tp.R
 
-/**
- * A scrcpy server (Apache-2.0, Genymobile; bundled as an asset) running as the shell user on this phone. Only pass options
- * that differ from the server's defaults: some phones abort when the command line is longer than about 175 characters.
- */
+/** A scrcpy server running as the shell user. Pass only non-default options: some phones abort on command lines over ~175 chars. */
 class ScrcpySession(
     private val context: Context,
     options: List<String>,
@@ -33,9 +39,8 @@ class ScrcpySession(
     val audio: Boolean = false,
     val control: Boolean = true,
 ) : Closeable {
-    private val scid = "%s%06x".format(SCID_PREFIX, SecureRandom().nextInt(0x1000000)) // marks the servers of this app: others are not ours to reap
+    private val scid = "%s%06x".format(SCID_PREFIX, SecureRandom().nextInt(0x1000000))
 
-    // The server deletes its jar shortly after starting: one path per session
     private val remotePath = "/data/local/tmp/kdeconnect-scrcpy-$scid.jar"
     private val args = buildList {
         add("scid=$scid")
@@ -47,44 +52,33 @@ class ScrcpySession(
         addAll(options)
     }
     private val streams = CopyOnWriteArrayList<AdbStream>()
-    @Volatile
-    private var controlStream: AdbStream? = null
-    @Volatile
-    private var serverStream: AdbStream? = null
+    @Volatile private var controlStream: AdbStream? = null
+    @Volatile private var serverStream: AdbStream? = null
     private val displayCreated = CountDownLatch(1)
     private val exited = CountDownLatch(1)
     private val output = StringBuilder()
-
     private val closed = AtomicBoolean()
 
-    /**
-     * The ADB connection was dropped while [start] ran, which may have succeeded all the same on the new one: the server's
-     * output, and with it [displayId], is then lost. Start another session.
-     */
+    // ADB reconnected during start: the server's output (and displayId) is lost, so the caller retries
     var reconnected = false
         private set
-
     lateinit var videoInput: InputStream
         private set
     lateinit var audioInput: InputStream
         private set
     lateinit var controlInput: InputStream
         private set
-
-    @Volatile
-    var displayId: Int? = null
+    @Volatile var displayId: Int? = null
         private set
-
     val log: String get() = synchronized(output) { output.toString() }
 
-    @Throws(IOException::class)
     fun start() {
         live += scid
         startReaper(context)
         val resets = SelfAdb.resets
         try {
             pushServer(context, remotePath)
-            val server = track(SelfAdb.open(context, "shell:" + serverCommand(remotePath, args)))
+            val server = track(SelfAdb.open(context, "shell:CLASSPATH=$remotePath app_process / com.genymobile.scrcpy.Server $VERSION ${args.joinToString(" ")} 2>&1"))
             serverStream = server
             thread(isDaemon = true, name = "scrcpy-server") { readOutput(server.openInputStream()) }
             // The server accepts the enabled sockets in this order; the first one starts with a dummy byte
@@ -115,7 +109,7 @@ class ScrcpySession(
             if (closed.get()) throw IOException("Session closed")
             if (exited.count == 0L) throw IOException("The scrcpy server exited: $log")
             val stream = runCatching { SelfAdb.open(context, "localabstract:scrcpy_$scid") }.getOrNull()
-            if (stream != null && (!expectDummyByte || runCatching { SelfAdb.within(stream, SOCKET_TIMEOUT_MS) { stream.openInputStream().read() >= 0 } }.getOrDefault(false))) {
+            if (stream != null && (!expectDummyByte || runCatching { SelfAdb.within(stream, 10_000) { stream.openInputStream().read() >= 0 } }.getOrDefault(false))) {
                 return track(stream)
             }
             stream?.close()
@@ -125,10 +119,8 @@ class ScrcpySession(
     }
 
     private fun readOutput(input: InputStream) {
-        val lines = input.bufferedReader()
         try {
-            while (true) {
-                val line = lines.readLine() ?: break
+            input.bufferedReader().lineSequence().forEach { line ->
                 DISPLAY_ID.find(line)?.let {
                     displayId = it.groupValues[1].toInt()
                     displayCreated.countDown()
@@ -145,21 +137,14 @@ class ScrcpySession(
         }
     }
 
-    fun awaitDisplayId(timeoutMs: Long = 3000): Int? {
-        displayCreated.await(timeoutMs, TimeUnit.MILLISECONDS)
-        return displayId
-    }
+    fun awaitDisplayId(): Int? = displayCreated.await(3, TimeUnit.SECONDS).let { displayId }
 
     fun awaitExit(timeoutMs: Long = 3000): Boolean = exited.await(timeoutMs, TimeUnit.MILLISECONDS)
 
-    fun discardDeviceMessages() {
-        thread(isDaemon = true) {
-            val buffer = ByteArray(4096)
-            runCatching { while (controlInput.read(buffer) >= 0) Unit }
-        }
+    fun discardDeviceMessages() = thread(isDaemon = true) {
+        runCatching { ByteArray(4096).let { while (controlInput.read(it) >= 0) Unit } }
     }
 
-    @Throws(IOException::class)
     fun send(message: ByteArray) {
         val stream = controlStream?.takeIf { !closed.get() } ?: throw IOException("No control socket")
         synchronized(stream) {
@@ -179,72 +164,53 @@ class ScrcpySession(
             }
             runCatching { serverStream?.close() }
             live -= scid
-            // A server that outlived pkill (or one orphaned meanwhile) must not keep the phone awake
             reapOrphans(context)
         }
     }
 
     companion object {
-        /** Sessions of this process whose server may be running. */
         private val live: MutableSet<String> = ConcurrentHashMap.newKeySet()
         private val reaperStarted = AtomicBoolean()
-        private const val REAP_INTERVAL_MS = 60_000L
         private val SERVER_PROCESS = Regex("\\s*(\\d+)\\s+app_process / com\\.genymobile\\.scrcpy\\.Server \\S+ scid=($SCID_PREFIX[0-9a-f]{6})\\b")
 
-        /**
-         * A scrcpy server whose session is gone (the app died or lost its connection) keeps its virtual display and, with
-         * keep_active, keeps the phone awake forever. Servers only ever belong to this process, so any that it does not
-         * track is killed: once at startup, after each session ends, and periodically while sessions run.
-         */
-        fun startReaper(context: Context) {
+        // Kills servers this process doesn't track: an orphan would keep its display and the phone awake forever
+        private fun startReaper(context: Context) {
             if (!reaperStarted.compareAndSet(false, true)) return
             val app = context.applicationContext
             thread(isDaemon = true, name = "scrcpy-reaper") {
                 reapOrphans(app)
                 while (true) {
-                    Thread.sleep(REAP_INTERVAL_MS)
+                    Thread.sleep(60_000)
                     if (live.isNotEmpty()) reapOrphans(app)
                 }
             }
         }
 
         @Synchronized
-        fun reapOrphans(context: Context) {
+        private fun reapOrphans(context: Context) {
+            if (!SelfAdb.isSetUp(context)) return
             runCatching {
-                if (!SelfAdb.isSetUp(context)) return
-                val orphans = SelfAdb.shell(context, "ps -A -o PID,ARGS | grep scrcpy.Server")
-                    .lineSequence()
+                val orphans = SelfAdb.shell(context, "ps -A -o PID,ARGS | grep scrcpy.Server").lineSequence()
                     .mapNotNull { SERVER_PROCESS.find(it)?.destructured }
                     .filter { (_, scid) -> scid !in live }
-                    .map { (pid, _) -> pid }
-                    .toList()
-                if (orphans.isNotEmpty()) {
-                    Log.w(TAG, "Killing orphaned scrcpy servers: $orphans")
-                    SelfAdb.shell(context, "kill ${orphans.joinToString(" ")}")
-                }
-            }.onFailure { Log.w(TAG, "Cannot look for orphaned scrcpy servers", it) }
+                    .joinToString(" ") { (pid, _) -> pid }
+                if (orphans.isNotEmpty()) SelfAdb.shell(context, "kill $orphans")
+            }.onFailure { Log.w("ScrcpySession", "Cannot reap orphaned scrcpy servers", it) }
         }
 
-        private const val TAG = "ScrcpySession"
         private const val VERSION = "5.0.1"
-        private const val SOCKET_TIMEOUT_MS = 10_000L // the server accepts the first socket once it is up
-        private const val PUSH_TIMEOUT_MS = 20_000L
-        private const val ASSET = "scrcpy-server-v$VERSION.jar"
         private val DISPLAY_ID = Regex("New display: .* \\(id=(\\d+)\\)")
-        private const val SCID_PREFIX = "4b" // hex digits; with 6 more they stay below 0x7FFFFFFF
+        private const val SCID_PREFIX = "4b"
         private val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
 
         fun codecOption(codec: String?): String? = codec?.takeIf { it == "h265" || it == "av1" }?.let { "video_codec=$it" }
 
         fun isValidPackageName(name: String?): Boolean = name != null && name.length <= 255 && PACKAGE_NAME.matches(name)
 
-        private fun serverCommand(path: String, args: List<String>) =
-            "CLASSPATH=$path app_process / com.genymobile.scrcpy.Server $VERSION ${args.joinToString(" ")} 2>&1"
-
         private fun pushServer(context: Context, path: String) {
-            val jar = context.assets.open(ASSET).use { it.readBytes() }
+            val jar = context.assets.open("scrcpy-server-v$VERSION.jar").use { it.readBytes() }
             SelfAdb.open(context, "sync:").use { stream ->
-                SelfAdb.within(stream, PUSH_TIMEOUT_MS) {
+                SelfAdb.within(stream, 20_000) {
                     fun header(id: String, value: Int) =
                         ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).put(id.toByteArray()).putInt(value).array()
                     val out = stream.openOutputStream()
@@ -262,6 +228,142 @@ class ScrcpySession(
                     if (String(reply, 0, 4) != "OKAY") throw IOException("Could not copy the scrcpy server to the phone")
                 }
             }
+        }
+    }
+}
+
+/** A shared control-only scrcpy server for features that need the shell user without a mirror window. */
+object ShellBridge {
+    private val users = HashSet<String>()
+    private var worker: Thread? = null
+    private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "shell-bridge-writer").apply { isDaemon = true } }
+
+    @Volatile private var session: ScrcpySession? = null
+    @Volatile var onClipboard: ((String) -> Unit)? = null
+    @Volatile var generation = 0
+        private set
+
+    fun acquire(context: Context, user: String) = synchronized(users) {
+        if (users.add(user) && worker == null) {
+            val app = context.applicationContext
+            worker = thread(isDaemon = true, name = "shell-bridge") { run(app) }
+        }
+    }
+
+    fun release(user: String) = synchronized(users) {
+        if (users.remove(user) && users.isEmpty()) {
+            worker?.interrupt()
+            worker = null
+            session?.close()
+        }
+    }
+
+    val isReady: Boolean get() = session != null
+
+    fun isServing(prefix: String): Boolean = session != null && synchronized(users) { users.any { it.startsWith(prefix) } }
+
+    fun send(message: ByteArray): Boolean {
+        val s = session ?: return false
+        writer.execute { runCatching { s.send(message) } }
+        return true
+    }
+
+    private fun run(context: Context) {
+        var backoff = MIN_BACKOFF_MS
+        try {
+            while (!Thread.interrupted()) {
+                val started = System.currentTimeMillis()
+                if (SelfAdb.isSetUp(context)) {
+                    val s = ScrcpySession(context, listOf("power_on=false"), video = false)
+                    try {
+                        s.start()
+                        if (!publish(s)) return
+                        readClipboardMessages(s.controlInput) { onClipboard?.invoke(it) }
+                    } catch (e: Exception) {
+                        Log.w("ShellBridge", "The control server ended", e)
+                    } finally {
+                        unpublish(s)
+                        s.close()
+                    }
+                }
+                if (!isCurrentWorker()) return
+                backoff = if (System.currentTimeMillis() - started > 10_000) MIN_BACKOFF_MS else minOf(backoff * 2, 60_000L)
+                Thread.sleep(backoff)
+            }
+        } catch (_: InterruptedException) {
+        }
+    }
+
+    // Locked sections live outside run(): synchronized{} with return inside try/finally fails Android 11's verifier
+
+    private fun publish(s: ScrcpySession): Boolean = synchronized(users) {
+        isCurrentWorker().also { if (it) session = s.also { generation++ } }
+    }
+
+    private fun unpublish(s: ScrcpySession) = synchronized(users) { if (session === s) session = null }
+
+    private fun isCurrentWorker(): Boolean = synchronized(users) { worker == Thread.currentThread() }
+
+    private fun readClipboardMessages(input: InputStream, onClipboard: (String) -> Unit) {
+        val data = DataInputStream(input)
+        while (true) {
+            when (val type = data.read()) {
+                -1 -> return
+                0 -> {
+                    val length = data.readInt()
+                    if (length !in 0..ScrcpyControl.MAX_MESSAGE) throw IOException("Corrupt device message")
+                    onClipboard(String(ByteArray(length).also { data.readFully(it) }, Charsets.UTF_8))
+                }
+                1 -> data.readLong()
+                2 -> {
+                    data.readUnsignedShort()
+                    data.readFully(ByteArray(data.readUnsignedShort()))
+                }
+                else -> throw IOException("Unknown device message $type")
+            }
+        }
+    }
+
+    private const val MIN_BACKOFF_MS = 2_000L
+}
+
+abstract class ScrcpyPlugin : Plugin() {
+    protected abstract val idKey: String
+    protected abstract val statusType: String
+
+    // An exception leaving a pool thread would end the whole app
+    protected val threads = ThreadFactory { task ->
+        Thread(task).apply { setUncaughtExceptionHandler { _, e -> Log.w("ScrcpyPlugin", "A task ended with an exception", e) } }
+    }
+    protected val executor: ExecutorService = Executors.newCachedThreadPool(threads)
+
+    override fun checkRequiredPermissions(): Boolean = SelfAdb.isSetUp(context)
+    override fun loadPluginWhenRequiredPermissionsMissing(): Boolean = true
+    override val permissionLabel: String get() = context.getString(R.string.adb_permission)
+    override fun openPermissionsSetup(activity: Activity): Boolean = true.also { activity.startActivity(Intent(activity, SetupActivity::class.java)) }
+
+    override fun onDestroy() { executor.shutdownNow() }
+
+    protected fun status(id: String, state: String, message: String? = null) = device.sendPacket(NetworkPacket(statusType).apply {
+        this[idKey] = id
+        this["state"] = state
+        message?.let { this["message"] = it }
+    })
+
+    protected fun relay(type: String, id: String, input: InputStream, onEnd: () -> Unit = {}) {
+        val np = NetworkPacket(type).apply { this[idKey] = id }
+        np.payload = NetworkPacket.Payload(input, -1)
+        executor.execute { try { device.sendPacketBlocking(np, IGNORE, true) } finally { onEnd() } }
+    }
+
+    companion object {
+        const val STATE_NEEDS_SETUP = "needs_setup"
+        const val STATE_STOPPED = "stopped"
+        const val STATE_ERROR = "error"
+
+        private val IGNORE = object : Device.SendPacketStatusCallback() {
+            override fun onSuccess() {}
+            override fun onFailure(e: Throwable) {}
         }
     }
 }

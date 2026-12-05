@@ -6,9 +6,13 @@
 
 #include "x11inputcapture.h"
 
-#include "x11dragedge.h"
-
 #include <QDBusConnection>
+#include <QDragEnterEvent>
+#include <QGuiApplication>
+#include <QMimeData>
+#include <QPainter>
+#include <QRasterWindow>
+#include <QUrl>
 
 #include <private/qxkbcommon_p.h>
 
@@ -28,11 +32,9 @@ using namespace Qt::StringLiterals;
 
 namespace
 {
-constexpr double kPushThreshold = 10; // pixels the pointer must be pushed beyond the edge
+constexpr double kPushThreshold = 10;
 constexpr int kStripWidth = 3;
-constexpr int kDragWatchMs = 100;
-constexpr int kGrabRetryMs = 50; // the application has to let go of the pointer after its drag was cancelled
-constexpr int kGrabAttempts = 10;
+constexpr int kGrabRetryMs = 50;
 constexpr xcb_keycode_t kEscapeKeycode = KEY_ESC + 8;
 
 double fp3232(const xcb_input_fp3232_t &v)
@@ -46,19 +48,21 @@ auto reply(T *r)
     return std::unique_ptr<T, decltype(&free)>(r, &free);
 }
 
-/** The x (left, right) or y (top, bottom) of a monitor's edge; for right and bottom, the first pixel outside the monitor. */
 int edgeLine(const QRect &monitor, Qt::Edge edge)
 {
     return edge == Qt::LeftEdge ? monitor.left() : edge == Qt::RightEdge ? monitor.right() + 1 : edge == Qt::TopEdge ? monitor.top() : monitor.bottom() + 1;
 }
 
-/** The ranges of a monitor's edge that do not touch another monitor, as [from, to) along the edge. */
-QList<std::pair<int, int>> freeSegments(const QRect &monitor, Qt::Edge edge, const QList<QRect> &monitors)
+// The parts of a monitor's edge that do not touch another monitor
+QList<QLine> freeSegments(const QRect &monitor, Qt::Edge edge, const QList<QRect> &monitors)
 {
     const bool vertical = edge == Qt::LeftEdge || edge == Qt::RightEdge;
     const int fixed = edgeLine(monitor, edge);
-    const int outside = edge == Qt::LeftEdge || edge == Qt::TopEdge ? fixed - 1 : fixed; // the pixels next to the edge
+    const int outside = edge == Qt::LeftEdge || edge == Qt::TopEdge ? fixed - 1 : fixed;
     const QRect strip = vertical ? QRect(outside, monitor.top(), 1, monitor.height()) : QRect(monitor.left(), outside, monitor.width(), 1);
+    auto segment = [&](int from, int to) {
+        return vertical ? QLine(fixed, from, fixed, to) : QLine(from, fixed, to, fixed);
+    };
     QList<std::pair<int, int>> blocked;
     for (const QRect &other : monitors) {
         if (const QRect touch = other.intersected(strip); !touch.isEmpty()) {
@@ -66,35 +70,77 @@ QList<std::pair<int, int>> freeSegments(const QRect &monitor, Qt::Edge edge, con
         }
     }
     std::sort(blocked.begin(), blocked.end());
-    QList<std::pair<int, int>> segments;
+    QList<QLine> segments;
     int pos = vertical ? monitor.top() : monitor.left();
     const int end = vertical ? monitor.bottom() + 1 : monitor.right() + 1;
     for (const auto &[from, to] : std::as_const(blocked)) {
         if (from > pos) {
-            segments.append({pos, from});
+            segments.append(segment(pos, from));
         }
         pos = std::max(pos, to);
     }
     if (pos < end) {
-        segments.append({pos, end});
+        segments.append(segment(pos, end));
     }
     return segments;
 }
-
-struct EventMask {
-    xcb_input_event_mask_t head{XCB_INPUT_DEVICE_ALL_MASTER, 1};
-    uint32_t mask;
-};
 }
 
-bool X11InputCapture::isSession()
+// Catches drags at the edge: the dragging application holds the pointer, so the barriers cannot take it
+class X11InputCapture::Strip : public QRasterWindow
 {
-    return qEnvironmentVariable("XDG_SESSION_TYPE") != "wayland"_L1 && !qEnvironmentVariableIsSet("WAYLAND_DISPLAY") && !qEnvironmentVariableIsEmpty("DISPLAY");
-}
+public:
+    Strip(X11InputCapture *capture, int barrier)
+        : m_capture(capture)
+        , m_barrier(barrier)
+    {
+        setFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::X11BypassWindowManagerHint | Qt::WindowDoesNotAcceptFocus);
+        QSurfaceFormat format;
+        format.setAlphaBufferSize(8);
+        setFormat(format);
+    }
+
+protected:
+    bool event(QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::DragEnter: {
+            auto *drag = static_cast<QDragEnterEvent *>(event);
+            m_capture->dragEnter(m_barrier, (mapToGlobal(drag->position()) * devicePixelRatio()).toPoint(), drag->mimeData());
+            [[fallthrough]];
+        }
+        case QEvent::DragMove:
+            static_cast<QDragMoveEvent *>(event)->setDropAction(Qt::CopyAction);
+            event->accept();
+            return true;
+        case QEvent::DragLeave:
+        case QEvent::Drop:
+            m_capture->m_dragDwell.stop();
+            event->ignore();
+            return true;
+        default:
+            return QRasterWindow::event(event);
+        }
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.fillRect(QRect(QPoint(), size()), Qt::transparent);
+    }
+
+private:
+    X11InputCapture *m_capture;
+    int m_barrier;
+};
 
 X11InputCapture::X11InputCapture(QObject *parent)
     : InputCaptureBackend(parent)
 {
+    if (qEnvironmentVariable("XDG_SESSION_TYPE") == "wayland"_L1 || qEnvironmentVariableIsSet("WAYLAND_DISPLAY") || qEnvironmentVariableIsEmpty("DISPLAY")) {
+        return;
+    }
     int screen = 0;
     m_connection = xcb_connect(nullptr, &screen);
     if (xcb_connection_has_error(m_connection)) {
@@ -105,7 +151,6 @@ X11InputCapture::X11InputCapture(QObject *parent)
         xcb_screen_next(&it);
     }
     m_root = it.data->root;
-    // The versions this code speaks must be announced before using the extensions; a server without them is not usable
     const auto xi = reply(xcb_input_xi_query_version_reply(m_connection, xcb_input_xi_query_version(m_connection, 2, 3), nullptr));
     const auto fixes = reply(xcb_xfixes_query_version_reply(m_connection, xcb_xfixes_query_version(m_connection, 5, 0), nullptr));
     if (!xi || !fixes || fixes->major_version < 5 || xi->major_version < 2 || (xi->major_version == 2 && xi->minor_version < 3)) {
@@ -130,16 +175,16 @@ X11InputCapture::X11InputCapture(QObject *parent)
         xkb_context_unref(context);
     }
 
-    // A drag starts by taking the XDND selection
     constexpr char selection[] = "XdndSelection";
     if (const auto atom = reply(xcb_intern_atom_reply(m_connection, xcb_intern_atom(m_connection, false, sizeof(selection) - 1, selection), nullptr))) {
         m_dragSelection = atom->atom;
         m_fixesEvent = xcb_get_extension_data(m_connection, &xcb_xfixes_id)->first_event;
         xcb_xfixes_select_selection_input(m_connection, m_root, m_dragSelection, XCB_XFIXES_SELECTION_EVENT_MASK_SET_SELECTION_OWNER);
     }
-    m_dragEdge = new X11DragEdge(this);
-    connect(m_dragEdge, &X11DragEdge::held, this, &X11InputCapture::takeDrag);
-    m_dragWatch.setInterval(kDragWatchMs);
+    m_dragDwell.setSingleShot(true);
+    m_dragDwell.setInterval(250); // a drag that only brushes the edge stays on this computer
+    connect(&m_dragDwell, &QTimer::timeout, this, &X11InputCapture::takeDrag);
+    m_dragWatch.setInterval(100);
     connect(&m_dragWatch, &QTimer::timeout, this, &X11InputCapture::watchDrag);
 
     m_notifier = std::make_unique<QSocketNotifier>(xcb_get_file_descriptor(m_connection), QSocketNotifier::Read);
@@ -179,7 +224,7 @@ void X11InputCapture::rebuildBarriers()
         return;
     }
     if (m_active) {
-        m_stale = true; // the barriers are in use: deactivate() rebuilds them
+        m_stale = true; // deactivate() rebuilds them
         return;
     }
     for (const Barrier &barrier : std::as_const(m_barriers)) {
@@ -192,16 +237,12 @@ void X11InputCapture::rebuildBarriers()
             monitors.append(QRect(it.data->x, it.data->y, it.data->width, it.data->height));
         }
     }
-    // The directions in which the barrier lets the pointer through: back into the screen
     const uint32_t through = m_edge == Qt::LeftEdge ? XCB_XFIXES_BARRIER_DIRECTIONS_POSITIVE_X
         : m_edge == Qt::RightEdge                   ? XCB_XFIXES_BARRIER_DIRECTIONS_NEGATIVE_X
         : m_edge == Qt::TopEdge                     ? XCB_XFIXES_BARRIER_DIRECTIONS_POSITIVE_Y
                                                     : XCB_XFIXES_BARRIER_DIRECTIONS_NEGATIVE_Y;
     for (const QRect &monitor : std::as_const(monitors)) {
-        const bool vertical = m_edge == Qt::LeftEdge || m_edge == Qt::RightEdge;
-        const int fixed = edgeLine(monitor, m_edge);
-        for (const auto &[from, to] : freeSegments(monitor, m_edge, monitors)) {
-            const QLine line = vertical ? QLine(fixed, from, fixed, to) : QLine(from, fixed, to, fixed);
+        for (const QLine &line : freeSegments(monitor, m_edge, monitors)) {
             const uint32_t id = xcb_generate_id(m_connection);
             xcb_xfixes_create_pointer_barrier(m_connection, id, m_root, line.x1(), line.y1(), line.x2(), line.y2(), through, 0, nullptr);
             m_barriers.append({id, line, monitor});
@@ -212,8 +253,10 @@ void X11InputCapture::rebuildBarriers()
 
 void X11InputCapture::selectEvents(bool raw)
 {
-    EventMask m;
-    m.mask = XCB_INPUT_XI_EVENT_MASK_BARRIER_HIT | XCB_INPUT_XI_EVENT_MASK_BARRIER_LEAVE;
+    struct {
+        xcb_input_event_mask_t head{XCB_INPUT_DEVICE_ALL_MASTER, 1};
+        uint32_t mask = XCB_INPUT_XI_EVENT_MASK_BARRIER_HIT | XCB_INPUT_XI_EVENT_MASK_BARRIER_LEAVE;
+    } m;
     if (raw) {
         m.mask |= XCB_INPUT_XI_EVENT_MASK_RAW_MOTION | XCB_INPUT_XI_EVENT_MASK_RAW_BUTTON_PRESS | XCB_INPUT_XI_EVENT_MASK_RAW_BUTTON_RELEASE
             | XCB_INPUT_XI_EVENT_MASK_RAW_KEY_PRESS | XCB_INPUT_XI_EVENT_MASK_RAW_KEY_RELEASE;
@@ -241,7 +284,6 @@ void X11InputCapture::readEvents()
             m_push = 0;
         } else if (!m_active) {
         } else if (ge->event_type == XCB_INPUT_RAW_MOTION) {
-            // Valuators: a bit mask, then one value per set bit. Axis 0 is x, axis 1 is y.
             const auto motion = reinterpret_cast<xcb_input_raw_motion_event_t *>(event);
             const uint32_t mask = motion->valuators_len ? xcb_input_raw_button_press_valuator_mask(motion)[0] : 0;
             const xcb_input_fp3232_t *values = xcb_input_raw_button_press_axisvalues(motion);
@@ -265,8 +307,7 @@ void X11InputCapture::readEvents()
     }
     if (xcb_connection_has_error(m_connection)) {
         m_notifier.reset();
-        if (m_active) {
-            m_active = false;
+        if (std::exchange(m_active, false)) {
             Q_EMIT escapeRequested();
         }
     }
@@ -296,58 +337,85 @@ void X11InputCapture::barrierHit(xcb_generic_event_t *event)
     }
 }
 
-// Strips along the barriers for as long as the button that drags is held
 void X11InputCapture::watchDrag()
 {
     const auto pointer = reply(xcb_query_pointer_reply(m_connection, xcb_query_pointer(m_connection, m_root), nullptr));
     if (!pointer || !(pointer->mask & XCB_BUTTON_MASK_1) || m_active) {
         m_dragWatch.stop();
-        m_dragEdge->hide();
+        hideStrips();
         return;
     }
-    if (m_dragEdge->isShown()) {
+    if (!m_strips.empty()) {
         return;
     }
-    QList<QRect> strips;
+    const qreal ratio = qGuiApp->devicePixelRatio();
     for (const Barrier &barrier : std::as_const(m_barriers)) {
         const QPoint from = barrier.line.p1();
         const int length = barrier.line.dx() + barrier.line.dy();
-        strips << (m_edge == Qt::LeftEdge         ? QRect(from.x(), from.y(), kStripWidth, length)
-                       : m_edge == Qt::RightEdge ? QRect(from.x() - kStripWidth, from.y(), kStripWidth, length)
-                       : m_edge == Qt::TopEdge   ? QRect(from.x(), from.y(), length, kStripWidth)
-                                                 : QRect(from.x(), from.y() - kStripWidth, length, kStripWidth));
+        const QRect strip = m_edge == Qt::LeftEdge ? QRect(from.x(), from.y(), kStripWidth, length)
+            : m_edge == Qt::RightEdge              ? QRect(from.x() - kStripWidth, from.y(), kStripWidth, length)
+            : m_edge == Qt::TopEdge                ? QRect(from.x(), from.y(), length, kStripWidth)
+                                                   : QRect(from.x(), from.y() - kStripWidth, length, kStripWidth);
+        auto window = std::make_unique<Strip>(this, int(m_strips.size()));
+        window->setGeometry(QRect(strip.topLeft() / ratio, strip.size() / ratio));
+        window->show();
+        m_strips.push_back(std::move(window));
     }
-    m_dragEdge->show(strips);
 }
 
-void X11InputCapture::takeDrag(int barrier, const QPoint &position, const QStringList &files, const QString &text)
+void X11InputCapture::hideStrips()
 {
-    if (m_active || barrier >= m_barriers.size()) {
+    m_dragDwell.stop();
+    for (auto &strip : m_strips) {
+        strip.release()->deleteLater(); // one of them may be handling an event right now
+    }
+    m_strips.clear();
+}
+
+void X11InputCapture::dragEnter(int barrier, const QPoint &position, const QMimeData *mime)
+{
+    m_dragBarrier = barrier;
+    m_dragPosition = position;
+    m_dragFiles.clear();
+    for (const QUrl &url : mime->urls()) {
+        if (url.isLocalFile()) {
+            m_dragFiles << url.toLocalFile();
+        }
+    }
+    m_dragText = m_dragFiles.isEmpty() ? mime->text() : QString();
+    if (!m_dragFiles.isEmpty() || !m_dragText.isEmpty()) {
+        m_dragDwell.start();
+    }
+}
+
+void X11InputCapture::takeDrag()
+{
+    if (m_active || m_dragBarrier >= m_barriers.size()) {
         return;
     }
-    m_crossed = m_barriers.at(barrier);
+    m_crossed = m_barriers.at(m_dragBarrier);
     m_dragWatch.stop();
     // Cancelled rather than dropped: the application keeps what it dragged
     xcb_test_fake_input(m_connection, XCB_KEY_PRESS, kEscapeKeycode, XCB_CURRENT_TIME, XCB_NONE, 0, 0, 0);
     xcb_test_fake_input(m_connection, XCB_KEY_RELEASE, kEscapeKeycode, XCB_CURRENT_TIME, XCB_NONE, 0, 0, 0);
     xcb_flush(m_connection);
-    QTimer::singleShot(kGrabRetryMs, this, [this, position, files, text] {
-        m_dragEdge->hide();
-        activateForDrag(position, files, text, kGrabAttempts);
+    QTimer::singleShot(kGrabRetryMs, this, [this] {
+        hideStrips();
+        activateForDrag(10);
     });
 }
 
-void X11InputCapture::activateForDrag(const QPoint &position, const QStringList &files, const QString &text, int attempts)
+void X11InputCapture::activateForDrag(int attempts)
 {
     const auto pointer = reply(xcb_query_pointer_reply(m_connection, xcb_query_pointer(m_connection, m_root), nullptr));
     if (m_active || !pointer || !(pointer->mask & XCB_BUTTON_MASK_1)) {
         return; // released meanwhile: there is nothing to carry over
     }
-    if (activate(position)) {
-        Q_EMIT dragTaken(files, text);
+    if (activate(m_dragPosition)) {
+        Q_EMIT dragTaken(m_dragFiles, m_dragText);
     } else if (attempts > 1) {
-        QTimer::singleShot(kGrabRetryMs, this, [this, position, files, text, attempts] {
-            activateForDrag(position, files, text, attempts - 1);
+        QTimer::singleShot(kGrabRetryMs, this, [this, attempts] {
+            activateForDrag(attempts - 1);
         });
     }
 }
@@ -400,7 +468,6 @@ void X11InputCapture::release(const QPointF &position)
         return;
     }
     deactivate();
-    // Just inside the monitor, so that the pointer does not hit the barrier again at once
     const QRect m = m_crossed.monitor;
     const bool vertical = m_edge == Qt::LeftEdge || m_edge == Qt::RightEdge;
     const int inside = m_edge == Qt::LeftEdge || m_edge == Qt::TopEdge ? edgeLine(m, m_edge) + 2 : edgeLine(m, m_edge) - 3;
@@ -412,7 +479,7 @@ void X11InputCapture::release(const QPointF &position)
 void X11InputCapture::rawButton(uint32_t button, bool pressed)
 {
     static constexpr int codes[] = {0, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, 0, 0, 0, 0, BTN_SIDE, BTN_EXTRA};
-    if (button >= 4 && button <= 7) { // wheel up, down, left, right: 120 per notch like libei, positive = down / right
+    if (button >= 4 && button <= 7) { // wheel: 120 per notch like libei
         if (pressed) {
             Q_EMIT scrollDiscrete(button == 6 ? -120 : button == 7 ? 120 : 0, button == 4 ? -120 : button == 5 ? 120 : 0);
         }

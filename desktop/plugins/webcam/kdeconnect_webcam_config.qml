@@ -11,6 +11,12 @@ import org.kde.kirigami as Kirigami
 import org.kde.kdeconnect
 
 Kirigami.ScrollablePage {
+    component Hint: QQC2.Label {
+        Layout.maximumWidth: Kirigami.Units.gridUnit * 25
+        wrapMode: Text.WordWrap
+        opacity: 0.7
+    }
+
     property string device
     readonly property QtObject webcam: WebcamDbusInterfaceFactory.create(device)
 
@@ -47,11 +53,8 @@ Kirigami.ScrollablePage {
                 onClicked: webcam.setupVirtualCameras()
             }
         }
-        QQC2.Label {
-            Layout.maximumWidth: Kirigami.Units.gridUnit * 25
-            wrapMode: Text.WordWrap
-            opacity: 0.7
-            text: i18nd("kdeconnect-plugins", "Browsers list PipeWire cameras only when told to: in Chrome, Brave and other Chromium browsers at chrome://flags/#enable-webrtc-pipewire-camera, in Firefox with media.webrtc.camera.allow-pipewire in about:config. Webcams for every app need no such setting.")
+        Hint {
+            text: i18nd("kdeconnect-plugins", "Browsers show PipeWire cameras only when enabled: chrome://flags/#enable-webrtc-pipewire-camera in Chromium browsers, media.webrtc.camera.allow-pipewire in Firefox.")
         }
 
         Kirigami.Separator {
@@ -85,11 +88,8 @@ Kirigami.ScrollablePage {
             }
         }
 
-        QQC2.Label {
-            Layout.maximumWidth: Kirigami.Units.gridUnit * 25
-            wrapMode: Text.WordWrap
-            opacity: 0.7
-            text: i18nd("kdeconnect-plugins", "A camera runs on the phone only while an app on this computer uses it. Changes apply once no app uses the cameras. Needs Android 12 or newer and the ADB setup on the phone.")
+        Hint {
+            text: i18nd("kdeconnect-plugins", "A camera runs only while an app uses it; changes apply once none does. Needs Android 12+ and the ADB setup.")
         }
     }
 }

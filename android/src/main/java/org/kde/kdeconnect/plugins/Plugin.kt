@@ -304,15 +304,14 @@ abstract class Plugin {
 
     open fun openPermissionsSetup(activity: Activity): Boolean = false
 
-    /** What the list of plugins that need permissions calls this plugin. */
     open val permissionLabel: String get() = displayName
 
-    /**
-     * Shell commands that grant what [checkRequiredPermissions] (with [optional]: [checkOptionalPermissions]) still misses: with
-     * the ADB setup the app runs them itself instead of sending the user to the settings. Empty when only the user can grant it.
-     */
-    open fun adbGrantCommands(optional: Boolean = false): List<String> =
-        (if (optional) optionalPermissions else requiredPermissions).filterNot(::isPermissionGranted).map { "pm grant ${context.packageName} $it" }
+    // Grants the required permissions when they are not runtime ones (a service, an app-op): see AdbGrant
+    protected open val adbRequiredGrant: ((Context) -> List<String>)? = null
+
+    /** Shell commands that grant the missing permissions through the ADB setup; empty when only the user can. */
+    fun adbGrantCommands(optional: Boolean = false): List<String> = adbRequiredGrant?.takeUnless { optional }?.invoke(context)
+        ?: (if (optional) optionalPermissions else requiredPermissions).filterNot(::isPermissionGranted).map { "pm grant ${context.packageName} $it" }
 
     open fun loadPluginWhenRequiredPermissionsMissing(): Boolean = false
 

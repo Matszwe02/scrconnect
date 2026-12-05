@@ -542,8 +542,7 @@ class NotificationsPlugin : Plugin(), NotificationReceiver.NotificationListener 
         return true
     }
 
-    override fun adbGrantCommands(optional: Boolean): List<String> =
-        if (optional) super.adbGrantCommands(optional) else AdbGrant.notificationListener(context)
+    override val adbRequiredGrant = AdbGrant::notificationListener
 
     override val permissionExplanationDialog: DialogFragment
         get() = StartActivityAlertDialogFragment.Builder()

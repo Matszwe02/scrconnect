@@ -6,6 +6,11 @@
 package org.kde.kdeconnect.scrcpy
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -39,22 +44,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
+import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.kde.kdeconnect.KdeConnect
+import org.kde.kdeconnect.helpers.NotificationHelper
 import org.kde.kdeconnect.scrcpy.SelfAdb.Step
 import org.kde.kdeconnect.ui.compose.KdeTheme
 import org.kde.kdeconnect_tp.R
 
 class SetupActivity : AppCompatActivity() {
-    private fun vendorHint(): Int? = when (Build.MANUFACTURER.lowercase()) {
-        "xiaomi", "redmi", "poco" -> R.string.mirror_hint_xiaomi
-        "oppo", "realme", "oneplus" -> R.string.mirror_hint_oppo
-        else -> null
-    }
-
     override fun onStop() {
         super.onStop()
         KdeConnect.getInstance().reloadAllDevicePlugins()
@@ -112,7 +116,11 @@ class SetupActivity : AppCompatActivity() {
                 else -> null to null
             }
             if (button != null) Button(onClick = { runCatching { startActivity(Intent(settings)) } }) { Text(stringResource(button)) }
-            if (current == Step.DONE) vendorHint()?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+            if (current == Step.DONE) when (Build.MANUFACTURER.lowercase()) {
+                "xiaomi", "redmi", "poco" -> R.string.mirror_hint_xiaomi
+                "oppo", "realme", "oneplus" -> R.string.mirror_hint_oppo
+                else -> null
+            }?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
             if (current == Step.PAIR) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -133,6 +141,47 @@ class SetupActivity : AppCompatActivity() {
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+// Android closes the pairing dialog when another app comes to the front, so the code is typed into a notification reply
+object PairingNotification {
+    private const val ID = 0x4d49
+    private const val KEY_CODE = "code"
+
+    @SuppressLint("MissingPermission")
+    fun show(context: Context, error: String? = null) {
+        if (error == null && context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == ID }) return
+        val hint = context.getString(R.string.mirror_pairing_code_hint)
+        val intent = PendingIntent.getBroadcast(context, 0, Intent(context, Receiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+        val action = NotificationCompat.Action.Builder(R.drawable.ic_phonelink_36dp, hint, intent)
+            .addRemoteInput(RemoteInput.Builder(KEY_CODE).setLabel(hint).build()).build()
+        NotificationManagerCompat.from(context).notify(ID, NotificationCompat.Builder(context, NotificationHelper.Channels.HIGHPRIORITY)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.mirror_setup_title))
+            .setContentText(error ?: context.getString(R.string.mirror_notification_enter_code))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(action)
+            .build())
+    }
+
+    fun cancel(context: Context) = NotificationManagerCompat.from(context).cancel(ID)
+
+    class Receiver : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val code = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_CODE)?.toString()?.trim().orEmpty()
+            val app = context.applicationContext
+            val pending = goAsync()
+            thread {
+                try {
+                    val error = SelfAdb.pair(app, code)
+                    if (error == null) cancel(app) else show(app, error)
+                } finally {
+                    pending.finish()
+                }
+            }
         }
     }
 }

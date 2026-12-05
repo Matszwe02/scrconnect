@@ -13,24 +13,19 @@
 #include <QTimer>
 
 #include <memory>
+#include <vector>
 
 #include <xcb/xcb.h>
 
-#include "inputcapturebackend.h"
+#include "inputcapturesession.h"
 
-class X11DragEdge;
+class QMimeData;
+class QRasterWindow;
 struct xkb_keymap;
 struct xkb_state;
 
-/**
- * Input capture for X11 sessions, which have no InputCapture portal. An XFixes pointer barrier lies on the chosen edge of
- * every monitor that has no neighbour there; pushing the pointer into it far enough grabs pointer and keyboard, hides the
- * cursor and reports XInput 2 raw events (relative motion, buttons, keys) until release(). The grabs end with the process,
- * on screen lock, and with Alt+X or Ctrl+Alt+Shift+Esc.
- *
- * While another application drags something, it holds the pointer: X11DragEdge reports it at the edge instead, the drag is
- * cancelled with a simulated Escape, and the pointer captured as above.
- */
+// Input capture for X11: pointer barriers on the screen edge grab pointer and keyboard; during a drag, invisible strips
+// along the edge take over instead
 class X11InputCapture : public InputCaptureBackend
 {
     Q_OBJECT
@@ -38,9 +33,7 @@ public:
     explicit X11InputCapture(QObject *parent);
     ~X11InputCapture() override;
 
-    /** A plain X11 session (not XWayland: barriers only affect X clients there). */
-    static bool isSession();
-    /** The X server has XFixes 5 and XInput 2.3. */
+    // A plain X11 session (not XWayland) with XFixes 5 and XInput 2.3
     bool isValid() const
     {
         return m_notifier != nullptr;
@@ -48,10 +41,6 @@ public:
 
     void setBarrierEdge(Qt::Edge edge) override;
     void release(const QPointF &position) override;
-    bool isActive() const override
-    {
-        return m_active;
-    }
 
 private Q_SLOTS:
     void onScreenLocked(bool locked = true);
@@ -60,11 +49,12 @@ private:
     void rebuildBarriers();
     void readEvents();
     void barrierHit(xcb_generic_event_t *event);
-    /** False when the pointer or keyboard are not to be had. */
     bool activate(const QPointF &position);
     void watchDrag();
-    void takeDrag(int barrier, const QPoint &position, const QStringList &files, const QString &text);
-    void activateForDrag(const QPoint &position, const QStringList &files, const QString &text, int attempts);
+    void hideStrips();
+    void dragEnter(int barrier, const QPoint &position, const QMimeData *mime);
+    void takeDrag();
+    void activateForDrag(int attempts);
     void deactivate();
     void selectEvents(bool raw);
     void rawKey(uint32_t keycode, bool pressed);
@@ -77,8 +67,14 @@ private:
     uint8_t m_randrEvent = 0;
     uint8_t m_fixesEvent = 0;
     xcb_atom_t m_dragSelection = 0;
-    X11DragEdge *m_dragEdge = nullptr;
+    class Strip;
+    std::vector<std::unique_ptr<QRasterWindow>> m_strips;
     QTimer m_dragWatch;
+    QTimer m_dragDwell;
+    int m_dragBarrier = 0;
+    QPoint m_dragPosition;
+    QStringList m_dragFiles;
+    QString m_dragText;
     std::unique_ptr<QSocketNotifier> m_notifier;
     Qt::Edge m_edge = Qt::LeftEdge;
     struct Barrier {
@@ -91,8 +87,7 @@ private:
     double m_push = 0;
     QElapsedTimer m_lastHit;
     QElapsedTimer m_lastRelease;
-    bool m_active = false;
-    bool m_stale = false; // the monitors or the edge changed while the barriers were in use
+    bool m_stale = false;
     xkb_keymap *m_keymap = nullptr;
     xkb_state *m_xkbState = nullptr;
     int32_t m_keyboardId = -1;

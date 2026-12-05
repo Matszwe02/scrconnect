@@ -6,6 +6,7 @@
 package org.kde.kdeconnect.scrcpy
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -38,6 +39,9 @@ import kotlin.concurrent.thread
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
+import org.kde.kdeconnect.KdeConnectAccessibilityService
+import org.kde.kdeconnect.plugins.notifications.NotificationReceiver
+import org.kde.kdeconnect.plugins.remotekeyboardime.RemoteKeyboardService
 import org.kde.kdeconnect_tp.R
 
 object SelfAdb {
@@ -50,16 +54,10 @@ object SelfAdb {
         DONE(R.string.mirror_step_done),
     }
 
-    private const val TAG = "SelfAdb"
     private const val ADB_WIFI_ENABLED = "adb_wifi_enabled"
     private const val CALL_TIMEOUT_MS = 3_000L
     private const val OPEN_TIMEOUT_MS = 8_000L
-    private const val SHELL_TIMEOUT_MS = 8_000L
-
-    // Settings.Global.ADB_ALLOWED_CONNECTION_TIME, hidden from apps
     private const val ADB_ALLOWED_CONNECTION_TIME = "adb_allowed_connection_time"
-
-    // Unlike wireless debugging, it stays open off Wi-Fi until reboot
     private const val TCP_PORT = 5555
 
     private class Manager(context: Context) : AbsAdbConnectionManager() {
@@ -93,12 +91,8 @@ object SelfAdb {
         override fun getDeviceName() = "SCR Connect"
     }
 
-    @Volatile
-    private var manager: Manager? = null
-
-    /** How often a wedged connection was dropped. Whoever held streams across a change has lost them. */
-    @Volatile
-    var resets = 0
+    @Volatile private var manager: Manager? = null
+    @Volatile var resets = 0
         private set
 
     private fun manager(context: Context): Manager =
@@ -121,54 +115,29 @@ object SelfAdb {
 
     private fun globalSetting(context: Context, key: String) = Settings.Global.getInt(context.contentResolver, key, 0) == 1
 
-    private fun enableDebugging(context: Context): Boolean = isSetUp(context) && try {
+    private fun enableDebugging(context: Context): Boolean = isSetUp(context) && runCatching {
         for (key in arrayOf(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, Settings.Global.ADB_ENABLED, ADB_WIFI_ENABLED)) {
             Settings.Global.putInt(context.contentResolver, key, 1)
         }
-        true
-    } catch (_: SecurityException) {
-        false
-    }
+    }.isSuccess
 
-    // Synchronized so that the probe does not take a connection that another call is still making for a wedged one
     @Synchronized
     fun connect(context: Context): Boolean {
-        val m = manager(context)
-        val connected = isConnected(m)
-        if (connected == null) reset(m) // wedged: see open()
+        val old = manager(context)
+        val connected = bounded(CALL_TIMEOUT_MS) { old.isConnected }
         if (connected == true) return true
-        return connectFresh(context).also { if (it) keepAuthorized(context) }
-    }
-
-    /**
-     * Android forgets an ADB key that it has not seen connect for 7 days, this app's too: the phone then rejects the app
-     * until it is paired again. 0 turns the expiry off, as "Disable adb authorisation timeout" in Developer options does.
-     * It applies to the keys of computers as well.
-     */
-    private fun keepAuthorized(context: Context) {
-        if (!isSetUp(context)) return // right after pairing: grantSelf() does it
-        runCatching { Settings.Global.putLong(context.contentResolver, ADB_ALLOWED_CONNECTION_TIME, 0) }
-            .onFailure { Log.w(TAG, "Cannot turn off the ADB authorization timeout", it) }
-    }
-
-    private fun connectFresh(context: Context): Boolean {
+        if (connected == null) reset(old)
         val m = manager(context)
-        if (!isSupported()) return false
-        if (connectTcpPort(m)) return true
-        if (!isWifiConnected(context)) return false
-        if (!connectTls(context, m)) return false
-        if (!tcpPortOpen()) switchToTcpPort(context, m)
-        return m.isConnected
+        val ok = isSupported() && (connectTcpPort(m) || isWifiConnected(context) && connectTls(context, m) && run {
+            if (!tcpPortOpen()) switchToTcpPort(context, m)
+            m.isConnected
+        })
+        // Keep Android from forgetting our ADB key after 7 days
+        if (ok && isSetUp(context)) runCatching { Settings.Global.putLong(context.contentResolver, ADB_ALLOWED_CONNECTION_TIME, 0) }
+        return ok
     }
 
-    /** Null when the library does not answer: it asks under the same lock that a hung stream open holds. */
-    private fun isConnected(m: Manager): Boolean? = bounded(CALL_TIMEOUT_MS) { m.isConnected }
-
-    /**
-     * Runs [block] on its own thread and waits [timeoutMs] for it. The library waits for the phone's reply to a stream open
-     * without a limit, and a reply that comes too early is missed for good: that open would then hold the library's lock
-     * forever, and with it every later ADB call. Null on timeout; a result that arrives late goes to [onLate].
-     */
+    // libadb can wait forever on a missed reply while holding its lock: bound every call (null on timeout)
     internal fun <T : Any> bounded(timeoutMs: Long, onLate: (T) -> Unit = {}, block: () -> T): T? {
         val result = ArrayBlockingQueue<Result<T>>(1)
         val abandoned = AtomicBoolean()
@@ -181,7 +150,7 @@ object SelfAdb {
         try {
             result.poll(timeoutMs, TimeUnit.MILLISECONDS)?.let { return it.getOrThrow() }
         } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt() // the caller sees the flag; a late result still goes to onLate
+            Thread.currentThread().interrupt()
         }
         synchronized(abandoned) {
             abandoned.set(true)
@@ -190,16 +159,15 @@ object SelfAdb {
         return null
     }
 
-    /** Drops a connection that does not answer: the next call makes a new one. Streams on the old one end. */
     private fun reset(stuck: Manager) {
-        Log.w(TAG, "ADB does not answer, reconnecting")
+        Log.w("SelfAdb", "ADB does not answer, reconnecting")
         synchronized(this) {
             if (manager === stuck) {
                 manager = null
                 resets++
             }
         }
-        thread(isDaemon = true, name = "adb-reset") { runCatching { stuck.disconnect() } } // closing it also frees the hung open
+        thread(isDaemon = true, name = "adb-reset") { runCatching { stuck.disconnect() } }
     }
 
     private fun connectTls(context: Context, m: Manager): Boolean {
@@ -216,13 +184,10 @@ object SelfAdb {
         runCatching { Socket().use { it.connect(InetSocketAddress("127.0.0.1", TCP_PORT), 500) } }.isSuccess
 
     private fun switchToTcpPort(context: Context, m: Manager) {
-        // adbd restarts as it answers, so the reply or the stream's end may never arrive: this runs under connectFresh's lock,
-        // and an unbounded read here would block every later ADB call
+        // adbd restarts as it answers, so the reply may never arrive
         runCatching {
-            bounded(OPEN_TIMEOUT_MS, onLate = { runCatching { it.close() } }) { m.openStream("tcpip:$TCP_PORT") }?.let { stream ->
-                runCatching { within(stream, CALL_TIMEOUT_MS) { readAll(stream.openInputStream()) } }
-                runCatching { stream.close() }
-            }
+            bounded(OPEN_TIMEOUT_MS, onLate = { runCatching { it.close() } }) { m.openStream("tcpip:$TCP_PORT") }
+                ?.use { within(it, CALL_TIMEOUT_MS) { readAll(it.openInputStream()) } }
         }
         runCatching { m.disconnect() }
         repeat(20) {
@@ -232,33 +197,20 @@ object SelfAdb {
         connectTls(context, m)
     }
 
-    @Throws(IOException::class)
     fun open(context: Context, service: String): AdbStream {
         if (!connect(context)) throw IOException("Wireless debugging is not reachable")
         val m = manager(context)
-        return try {
-            bounded(OPEN_TIMEOUT_MS, onLate = { runCatching { it.close() } }) { m.openStream(service) }
-                ?: run {
-                    reset(m)
-                    throw IOException("ADB did not answer opening $service")
-                }
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw IOException(e)
+        return bounded(OPEN_TIMEOUT_MS, onLate = { runCatching { it.close() } }) { m.openStream(service) } ?: run {
+            reset(m)
+            throw IOException("ADB did not answer opening $service")
         }
     }
 
-    @Throws(IOException::class)
     fun shell(context: Context, command: String): String =
         open(context, "shell:$command").use { stream ->
-            within(stream, SHELL_TIMEOUT_MS) { readAll(stream.openInputStream()).toString(Charsets.UTF_8) }
+            within(stream, OPEN_TIMEOUT_MS) { readAll(stream.openInputStream()).toString(Charsets.UTF_8) }
         }
 
-    /**
-     * Runs [block], which reads or writes [stream], for at most [timeoutMs]. The library can lose the phone's reply or the
-     * end of a stream, and a read then waits for ever: the stream is closed and an IOException thrown instead.
-     */
-    @Throws(IOException::class)
     fun <T : Any> within(stream: AdbStream, timeoutMs: Long, block: () -> T): T =
         bounded(timeoutMs, block = block) ?: run {
             runCatching { stream.close() }
@@ -318,5 +270,32 @@ object SelfAdb {
             if (e.message?.startsWith("Stream closed") != true) throw e
         }
         return out.toByteArray()
+    }
+}
+
+/** Grants plugin permissions through the ADB shell; see Plugin.adbGrantCommands. */
+object AdbGrant {
+    private fun component(context: Context, service: Class<*>) = ComponentName(context, service).flattenToString()
+
+    fun notificationListener(context: Context) = listOf("cmd notification allow_listener ${component(context, NotificationReceiver::class.java)}")
+
+    fun inputMethod(context: Context) = listOf("ime enable ${component(context, RemoteKeyboardService::class.java)}")
+
+    fun allFilesAccess(context: Context) = listOf("appops set ${context.packageName} MANAGE_EXTERNAL_STORAGE allow")
+
+    fun accessibility(context: Context): List<String> {
+        val key = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        val service = ComponentName(context, KdeConnectAccessibilityService::class.java)
+        val enabled = Settings.Secure.getString(context.contentResolver, key).orEmpty().split(':').filter { it.isNotEmpty() }
+        val others = enabled.filter { ComponentName.unflattenFromString(it) != service }
+        return listOfNotNull(
+            // Android 13+ restricted settings for sideloaded apps
+            "appops set ${context.packageName} ACCESS_RESTRICTED_SETTINGS allow",
+            // Re-enabling restarts a listed-but-dead service
+            (if (others.isEmpty()) "settings delete secure $key" else "settings put secure $key '${others.joinToString(":")}'")
+                .takeIf { others.size != enabled.size },
+            "settings put secure $key '${(others + service.flattenToString()).joinToString(":")}'",
+            "settings put secure accessibility_enabled 1",
+        )
     }
 }

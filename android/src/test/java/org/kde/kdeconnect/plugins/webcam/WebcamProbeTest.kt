@@ -47,13 +47,9 @@ class WebcamProbeTest {
     }
 
     @Test
-    fun aStreamThatEndsBeforePicturesFailed() {
+    fun anEndedOrDisabledStreamFailed() {
         assertNull(WebcamPlugin.readUntilPictures(ByteArrayInputStream(stream(0x68323634, session to 720, config to 20)), clock = clock()))
         assertNull(WebcamPlugin.readUntilPictures(ByteArrayInputStream(ByteArray(64)), clock = clock()))
-    }
-
-    @Test
-    fun aDisabledStreamFailed() {
         assertNull(WebcamPlugin.readUntilPictures(ByteArrayInputStream(stream(1, 0L to 10)), clock = clock()))
         assertNull(WebcamPlugin.readUntilPictures(ByteArrayInputStream(stream(0, 0L to 10)), clock = clock()))
     }

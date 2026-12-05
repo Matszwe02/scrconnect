@@ -35,7 +35,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
     <string name="clipboard_preference_title_skip_sensitive">Skip sensitive clipboard sync</string>
     <string name="clipboard_preference_summary_skip_sensitive">Don\'t auto-sync passwords or other content marked as sensitive</string>
     <string name="clipboard_preference_title_shell_bridge">Send copied text automatically</string>
-    <string name="clipboard_preference_summary_shell_bridge">Also while SCR Connect is in the background, using the ADB setup. Off while sensitive content is skipped.</string>
+    <string name="clipboard_preference_summary_shell_bridge">Also in the background, using the ADB setup. Off while sensitive content is skipped.</string>
     <string name="pref_plugin_mousepad">Remote input</string>
     <string name="pref_plugin_mousepad_desc_nontv">Use your phone or tablet as a touchpad and keyboard</string>
     <string name="pref_plugin_mousepad_desc_tv">Use your phone or tablet as a TV remote</string>
@@ -58,8 +58,8 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
     <string name="pref_plugin_receive_notifications_desc">Receive notifications from the other device and display them on Android</string>
     <string name="pref_plugin_sharereceiver">Share and receive</string>
     <string name="pref_plugin_sharereceiver_desc">Share files and URLs between devices</string>
-    <string name="pref_plugin_inputdevicesreceiver">Phone Leap</string>
-    <string name="pref_plugin_inputdevicesreceiver_desc">Leap your computer\'s mouse and keyboard onto this phone</string>
+    <string name="pref_plugin_inputdevicesreceiver">Share input devices</string>
+    <string name="pref_plugin_inputdevicesreceiver_desc">Share mouse and keyboard with the remote device</string>
     <string name="device_list_empty">No devices</string>
     <string name="ok">OK</string>
     <string name="sad_ok">OK :(</string>
@@ -683,7 +683,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
     <string name="pref_plugin_webcam">Camera sharing</string>
     <string name="pref_plugin_webcam_desc">Use this phone\'s cameras as webcams on the computer</string>
     <string name="mirror_open_on_pc_title">“Open on PC” for notifications</string>
-    <string name="mirror_open_on_pc_summary">Lets the computer open a notification\'s chat or mail in an app window</string>
+    <string name="mirror_open_on_pc_summary">Lets the computer open a notification\'s app in a window</string>
 
     <string name="mirror_setup_title">ADB setup</string>
     <string name="adb_permission">ADB permission</string>
@@ -691,7 +691,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
     <string name="adb_grant_manually">Grant manually</string>
     <string name="adb_grant_failed">The permission could not be granted automatically</string>
     <string name="mirror_setup_checking">Checking your phone…</string>
-    <string name="mirror_setup_intro">Screen mirroring, camera sharing, sending copied text automatically and Phone Leap use ADB over wireless debugging. Set it up once, here on the phone: it keeps working by itself afterwards, also after restarts. This page follows your steps.</string>
+    <string name="mirror_setup_intro">Screen mirroring, camera sharing, automatic clipboard sending and shared input devices use ADB over wireless debugging. Set it up once; it keeps working afterwards.</string>
     <string name="mirror_check_android">Android 11 or newer</string>
     <string name="mirror_check_wifi">Connected to Wi-Fi</string>
     <string name="mirror_check_developer">Developer options on</string>

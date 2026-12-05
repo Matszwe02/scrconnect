@@ -7,15 +7,162 @@
 #include <KLocalizedString>
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QCommandLineParser>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QSaveFile>
 #include <QScreen>
+#include <QStandardPaths>
+#include <QVBoxLayout>
 
-#include "applauncherdialog.h"
-#include "dbusinterfaces.h"
-#include "dragcarry.h"
+#include "mirrordrag.h"
 #include "mirrorwindow.h"
 
 using namespace Qt::StringLiterals;
+
+namespace
+{
+QPixmap decodeIcon(const QJsonValue &base64)
+{
+    QPixmap icon;
+    icon.loadFromData(QByteArray::fromBase64(base64.toString().toLatin1()), "PNG");
+    return icon;
+}
+
+// App picker over a cached list that refreshes meanwhile; false when cancelled
+bool pickApp(MirrorOptions &options)
+{
+    QDialog dialog;
+    auto *search = new QLineEdit(&dialog);
+    auto *showSystem = new QCheckBox(i18n("Show system apps"), &dialog);
+    auto *list = new QListWidget(&dialog);
+    auto *status = new QLabel(i18n("Loading the apps from your phone…"), &dialog);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
+    ScreenMirrorDeviceDbusInterface plugin(options.deviceId);
+    const QString cachePath = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/kdeconnect-mirror/apps-%1.json"_s.arg(options.deviceId);
+    QJsonObject apps;
+    QHash<QString, QListWidgetItem *> items;
+
+    dialog.setWindowTitle(i18n("Mirror a phone app"));
+    dialog.resize(620, 620);
+    search->setPlaceholderText(i18n("Search"));
+    search->setClearButtonEnabled(true);
+    list->setViewMode(QListView::IconMode);
+    list->setIconSize(QSize(48, 48));
+    list->setGridSize(QSize(104, 92));
+    list->setResizeMode(QListView::Adjust);
+    list->setMovement(QListView::Static);
+    list->setWordWrap(true);
+    list->setSortingEnabled(true);
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->addWidget(search);
+    layout->addWidget(showSystem);
+    layout->addWidget(list, 1);
+    layout->addWidget(status);
+    layout->addWidget(buttons);
+
+    auto filter = [&] {
+        const QString needle = search->text().trimmed();
+        for (int i = 0; i < list->count(); ++i) {
+            QListWidgetItem *item = list->item(i);
+            const bool matches = item->text().contains(needle, Qt::CaseInsensitive) || item->toolTip().contains(needle, Qt::CaseInsensitive);
+            item->setHidden(!matches || (item->data(Qt::UserRole).toBool() && !showSystem->isChecked()));
+        }
+    };
+    auto populate = [&] {
+        const QString current = list->currentItem() ? list->currentItem()->toolTip() : QString();
+        list->clear();
+        items.clear();
+        for (auto it = apps.constBegin(); it != apps.constEnd(); ++it) {
+            const QJsonObject app = it.value().toObject();
+            const QPixmap icon = decodeIcon(app.value("icon"_L1));
+            auto *item = new QListWidgetItem(icon.isNull() ? QIcon::fromTheme(u"application-x-executable"_s) : QIcon(icon), app.value("label"_L1).toString(it.key()), list);
+            item->setData(Qt::UserRole, app.value("system"_L1).toBool());
+            item->setToolTip(it.key());
+            items.insert(it.key(), item);
+        }
+        list->setCurrentItem(items.value(current));
+        filter();
+        status->setText(i18np("%1 app", "%1 apps", list->count()));
+    };
+    auto save = [&] {
+        QDir().mkpath(QFileInfo(cachePath).absolutePath());
+        if (QSaveFile cache(cachePath); cache.open(QIODevice::WriteOnly)) {
+            cache.write(QJsonDocument(apps).toJson(QJsonDocument::Compact));
+            cache.commit();
+        }
+    };
+
+    QObject::connect(search, &QLineEdit::textChanged, &dialog, filter);
+    QObject::connect(showSystem, &QCheckBox::toggled, &dialog, filter);
+    QObject::connect(list, &QListWidget::itemActivated, &dialog, &QDialog::accept);
+    QObject::connect(search, &QLineEdit::returnPressed, &dialog, [&] {
+        for (int i = 0; i < list->count(); ++i) {
+            if (!list->item(i)->isHidden()) {
+                list->setCurrentRow(i);
+                dialog.accept();
+                return;
+            }
+        }
+    });
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    QObject::connect(&plugin, &ScreenMirrorDeviceDbusInterface::appsReceived, &dialog, [&](const QString &json) {
+        QJsonObject received;
+        QStringList missingIcons;
+        for (const QJsonValue &value : QJsonDocument::fromJson(json.toUtf8()).array()) {
+            const QString package = value["package"_L1].toString();
+            QJsonObject app = apps.value(package).toObject();
+            app.insert(u"label"_s, value["label"_L1]);
+            app.insert(u"system"_s, value["system"_L1]);
+            if (!app.contains("icon"_L1)) {
+                missingIcons << package;
+            }
+            received.insert(package, app);
+        }
+        apps = received;
+        populate();
+        save();
+        if (!missingIcons.isEmpty()) {
+            plugin.requestApps(missingIcons);
+        }
+    });
+    QObject::connect(&plugin, &ScreenMirrorDeviceDbusInterface::iconsReceived, &dialog, [&](const QString &json) {
+        for (const QJsonValue &value : QJsonDocument::fromJson(json.toUtf8()).array()) {
+            const QString package = value["package"_L1].toString();
+            if (QJsonObject app = apps.value(package).toObject(); !app.isEmpty()) {
+                app.insert(u"icon"_s, value["icon"_L1]);
+                apps.insert(package, app);
+                if (const QPixmap icon = decodeIcon(value["icon"_L1]); items.contains(package) && !icon.isNull()) {
+                    items[package]->setIcon(icon);
+                }
+            }
+        }
+        save();
+    });
+    if (QFile cache(cachePath); cache.open(QIODevice::ReadOnly)) {
+        apps = QJsonDocument::fromJson(cache.readAll()).object();
+        populate();
+    }
+    plugin.requestApps({});
+
+    if (dialog.exec() != QDialog::Accepted || !list->currentItem()) {
+        return false;
+    }
+    options.packageName = list->currentItem()->toolTip();
+    options.label = list->currentItem()->text();
+    return true;
+}
+}
 
 int main(int argc, char **argv)
 {
@@ -42,7 +189,7 @@ int main(int argc, char **argv)
         return carryDrag(parser.positionalArguments(), parser.value(u"carry-text"_s));
     }
 
-    MirrorOptions options{parser.value(u"device"_s), parser.value(u"app"_s), parser.value(u"label"_s), parser.value(u"attach"_s)};
+    MirrorOptions options{parser.value(u"device"_s), parser.value(u"app"_s), parser.value(u"label"_s), parser.value(u"attach"_s), parser.value(u"ghost"_s)};
     if (options.deviceId.isEmpty()) {
         QDBusPendingReply<QStringList> devices = DaemonDbusInterface().devices(true, true);
         devices.waitForFinished();
@@ -52,25 +199,21 @@ int main(int argc, char **argv)
         }
         options.deviceId = devices.value().constFirst();
     }
-    options.ghostToken = parser.value(u"ghost"_s);
-    if (options.packageName.isEmpty() && options.ghostToken.isEmpty() && !parser.isSet(u"screen"_s)) {
-        AppLauncherDialog picker(options.deviceId);
-        if (picker.exec() != QDialog::Accepted || picker.package().isEmpty()) {
-            return 0;
-        }
-        options.packageName = picker.package();
-        options.label = picker.label();
+    if (options.packageName.isEmpty() && options.ghostToken.isEmpty() && !parser.isSet(u"screen"_s) && !pickApp(options)) {
+        return 0;
     }
 
+    const QStringList position = parser.value(u"handoff"_s).split(u',');
+    options.followPointer = position.size() == 2;
     MirrorWindow window(options);
-    if (const QStringList position = parser.value(u"handoff"_s).split(u','); position.size() == 2) {
+    if (options.followPointer) {
         const QPoint pointer(position[0].toInt(), position[1].toInt());
-        const QScreen *screen = QGuiApplication::screenAt(pointer) ? QGuiApplication::screenAt(pointer) : QGuiApplication::primaryScreen();
-        const QRect available = screen->availableGeometry();
+        const QScreen *screen = QGuiApplication::screenAt(pointer);
+        const QRect available = (screen ? screen : QGuiApplication::primaryScreen())->availableGeometry();
         const QSize size = QSize(430, 820).boundedTo(available.size());
-        window.setGeometry(QRect(QPoint(pointer.x() - size.width() / 2, pointer.y() - 12), size));
-        window.move(qBound(available.left(), window.x(), available.right() - size.width()), qBound(available.top(), window.y(), available.bottom() - size.height()));
-        window.followPointer();
+        window.setGeometry(QRect(QPoint(qBound(available.left(), pointer.x() - size.width() / 2, available.right() - size.width()),
+                                        qBound(available.top(), pointer.y() - 12, available.bottom() - size.height())),
+                                 size));
     }
     window.show();
     window.start();

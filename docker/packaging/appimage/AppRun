@@ -1,3 +1,0 @@
-#!/bin/sh
-H=$(dirname "$(readlink -f "$0")")
-exec "$H/scrconnect" "$@"

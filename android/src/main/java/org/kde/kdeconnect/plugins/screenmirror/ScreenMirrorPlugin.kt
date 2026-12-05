@@ -6,27 +6,42 @@
 package org.kde.kdeconnect.plugins.screenmirror
 
 import android.app.Activity
+import android.app.ActivityOptions
+import android.app.Notification
 import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Base64
-import android.util.Log
 import android.view.Display
 import androidx.core.content.ContextCompat
 import io.github.muntashirakon.adb.AdbStream
+import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.kde.kdeconnect.NetworkPacket
+import org.kde.kdeconnect.helpers.FilesHelper
 import org.kde.kdeconnect.plugins.PluginFactory.LoadablePlugin
+import org.kde.kdeconnect.plugins.notifications.NotificationReceiver
+import org.kde.kdeconnect.plugins.notifications.NotificationsPlugin
 import org.kde.kdeconnect.scrcpy.AppAudioCapture
 import org.kde.kdeconnect.scrcpy.ControlSplitter
 import org.kde.kdeconnect.scrcpy.ScrcpyControl
@@ -36,38 +51,7 @@ import org.kde.kdeconnect.scrcpy.SelfAdb
 import org.kde.kdeconnect.ui.PluginSettingsFragment
 import org.kde.kdeconnect_tp.R
 
-/**
- * Shows the phone's screen, or single apps on virtual displays, on the computer. The phone relays the scrcpy sockets as
- * packet payloads and decodes nothing.
- *
- *   computer -> phone
- *     mirror.apps.request {icons?: [package]}
- *     mirror.request  {sessionId, mode: "screen"|"app", package?, width?, height?, codec?, screenOff?, lockOnClose?, audio?,
- *                      notificationId? (Open on PC), handoff?, handoffTaskId?}
- *     mirror.control  {sessionId, data}  base64 scrcpy control messages
- *     mirror.stop     {sessionId}
- *     mirror.open     {sessionId, notificationId, package}  open a notification's target in an existing window
- *     mirror.handoff.return {sessionId}  the window's app goes back to the phone
- *     mirror.drag     {sessionId, action: "begin", kind: "text"|"file", text? | name, mime? + payload}  something is being dragged over
- *                     the window: the phone puts a transparent window over the mirrored display and answers mirror.drag.state ready;
- *                     the computer then injects the touch (control) that drags it onto the app below
- *     mirror.drag     {sessionId, action: "cancel"}  the pointer left the window without dropping
- *     mirror.drag     {sessionId, action: "out"}  the pointer left the window with the button held: if an app is dragging
- *                     something, answer mirror.drag.state out_ready; the computer then releases the touch, and gets what was
- *                     dragged as mirror.drag.item. "cancel" withdraws this too.
- *   phone -> computer
- *     mirror.status   {sessionId, state: "needs_setup"|"stopped"|"error"|"screen_off"|"screen_on"|"moved_to_phone", message?}
- *                     moved_to_phone: the window's app was opened on the phone, which took it off the window's display: the
- *                     window closes, and stops the session the usual way (the session goes on until then, so that the stream
- *                     cannot end before the window got this, and show that mirroring ended)
- *     mirror.apps     {apps: [{label, package, system}]}
- *     mirror.icons    {icons: [{package, icon (base64 PNG)}]}
- *     mirror.drag.state {sessionId, state: "ready"|"failed"|"ended"|"out_ready"|"out_none"|"out_failed", accepted? (ended)}
- *     mirror.drag.item {sessionId, index, count, text | filename + payload}  dragged out of an app; sessionId "leap" when Phone
- *                     Leap's pointer dragged it out, with no mirror window involved. mirror.drag and drag.state take it too, for Phone
- *                     Leap's pointer dragging onto the phone's own screen
- *     mirror.video / mirror.audio  {sessionId} + endless payload
- */
+/** Mirrors the phone's screen, or single apps on virtual displays, by relaying scrcpy's sockets as packet payloads. */
 @LoadablePlugin
 class ScreenMirrorPlugin : ScrcpyPlugin() {
     override val displayName: String get() = context.getString(R.string.pref_plugin_screenmirror)
@@ -83,27 +67,14 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
     override fun getSettingsFragment(activity: Activity): PluginSettingsFragment =
         PluginSettingsFragment.newInstance(pluginKey, device.deviceId, R.xml.screenmirrorplugin_preferences)
 
-    fun openOnPcEnabled(): Boolean = preferences.getBoolean(PREF_OPEN_ON_PC, true) && SelfAdb.isSetUp(context)
+    fun openOnPcEnabled(): Boolean = preferences.getBoolean("mirror_open_on_pc", true) && SelfAdb.isSetUp(context)
 
-    /**
-     * [handoff]: the task that moved from the phone into this window, to bring it back. Null once the task is gone (an app
-     * that closes itself when moved to another display).
-     */
+    // handoff: the task moved from the phone into this window, to bring back on close
     private class Live(val session: ScrcpySession, val packageName: String?, @Volatile var handoff: Handoff.Task?, val app: Boolean) {
-        @Volatile
-        var appAudio: AdbStream? = null
-
-        @Volatile
-        var lastWake = 0L
-
-        /** The task last seen in front on the window's display. */
-        @Volatile
-        var shown: Handoff.Task? = null
-
-        /** Reported as moved to the phone's screen: the computer stops the session. */
-        @Volatile
-        var moved = false
-
+        @Volatile var appAudio: AdbStream? = null
+        @Volatile var lastWake = 0L
+        @Volatile var shown: Handoff.Task? = null
+        @Volatile var moved = false
         val controlSplitter = ControlSplitter()
 
         fun close() {
@@ -112,27 +83,20 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         }
     }
 
-    @Volatile
-    private var lastForeground: Handoff.Task? = null
-
+    @Volatile private var lastForeground: Handoff.Task? = null
     private val sessions = ConcurrentHashMap<String, Live>()
-
     private val controlSender = Executors.newSingleThreadExecutor()
-
-    // Lazy: the plugin's context is set after its constructor ran
-    private val drags by lazy { DragHandler(context, ::reportDrag) }
-
+    private val drags by lazy { DragHandler(context, ::reportDrag) } // the plugin's context is set after its constructor ran
     private val catchers = ConcurrentHashMap<String, DragCatcher>()
-
     private val watchingApps = AtomicBoolean()
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val off = intent.action == Intent.ACTION_SCREEN_OFF
-            sessions.filterValues { !it.app }.keys.forEach { status(it, if (off) STATE_SCREEN_OFF else STATE_SCREEN_ON) }
+            sessions.filterValues { !it.app }.keys.forEach { status(it, if (off) "screen_off" else "screen_on") }
             val apps = sessions.filterValues { it.app }.keys
             if (off && apps.isNotEmpty() && !OWN_DISPLAY_POWER) {
-                // Before Android 13 an app window's display is off whenever the phone's is: wake the phone again, dark
+                // Before Android 13 app displays go off with the phone's: wake it, keeping it dark
                 runCatching {
                     executor.execute {
                         wakePhone()
@@ -144,10 +108,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         }
     }
 
-    /*
-     * Android 13+: locking the phone turns app windows' displays off, and turning one on turns the phone's screen on too, so
-     * it is left off until a press in the window. Meanwhile the phone's screen must not time out.
-     */
+    // Android 13+: app displays stay off until a press in the window, so the phone must not time out meanwhile
     @Suppress("DEPRECATION")
     private val awake: PowerManager.WakeLock by lazy {
         context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "scrconnect:app windows")
@@ -156,13 +117,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
 
     private fun updateAwake() {
         if (!OWN_DISPLAY_POWER) return
-        synchronized(awake) {
-            if (sessions.values.any { it.app }) {
-                if (!awake.isHeld) awake.acquire()
-            } else if (awake.isHeld) {
-                awake.release()
-            }
-        }
+        synchronized(awake) { if (sessions.values.any { it.app }) awake.acquire() else awake.release() }
     }
 
     private fun displayOff(displayId: Int) =
@@ -173,21 +128,12 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         val live = sessions[id] ?: return
         val messages = live.controlSplitter.push(data)
         messages.forEach { watchPress(id, live, it) }
-        if (!live.app || !OWN_DISPLAY_POWER) return messages.forEach { send(id, it) }
         val display = live.session.displayId
-        if (!live.controlSplitter.splitting || display == null || !displayOff(display)) return messages.forEach { send(id, it) }
-        var pressed = false
-        for (message in messages) {
-            if (!ScrcpyControl.isInput(message)) {
-                send(id, message)
-            } else if (ScrcpyControl.isPress(message)) {
-                pressed = true
-            }
-        }
-        if (pressed) wake(id, live)
+        val dark = live.app && OWN_DISPLAY_POWER && live.controlSplitter.splitting && display != null && displayOff(display)
+        messages.filter { !dark || !ScrcpyControl.isInput(it) }.forEach { send(id, it) }
+        if (dark && messages.any(ScrcpyControl::isPress)) wake(id, live)
     }
 
-    /** A drag out needs its catcher there before an app starts dragging: see [DragCatcher]. */
     private fun watchPress(id: String, live: Live, message: ByteArray) {
         when (ScrcpyControl.touchAction(message)) {
             ScrcpyControl.ACTION_DOWN -> {
@@ -198,17 +144,14 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         }
     }
 
-    private fun catcher(id: String, live: Live): DragCatcher? {
-        val display = (if (live.app) live.session.displayId else Display.DEFAULT_DISPLAY) ?: return null
-        return DragCatcher(context, display).also { catchers[id] = it }
-    }
+    private fun catcher(id: String, live: Live): DragCatcher? =
+        (if (live.app) live.session.displayId else Display.DEFAULT_DISPLAY)?.let { DragCatcher(context, it).also { c -> catchers[id] = c } }
 
     private fun wake(id: String, live: Live) {
         val now = SystemClock.uptimeMillis()
         // On a display that is already on, BACK_OR_SCREEN_ON presses BACK
-        if (now - live.lastWake < WAKE_INTERVAL_MS) return
+        if (now - live.lastWake < 1500) return
         live.lastWake = now
-        Log.i(TAG, "Waking the display of app window $id")
         send(id, ScrcpyControl.backOrScreenOn(ScrcpyControl.ACTION_DOWN))
     }
 
@@ -232,7 +175,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
     override fun onPacketReceived(np: NetworkPacket): Boolean {
         val id = np.getString("sessionId", "")
         when (np.type) {
-            APPS_REQUEST -> executor.execute { AppCatalog.packets(context, np.getStringList("icons"), APPS, ICONS).forEach(device::sendPacket) }
+            APPS_REQUEST -> executor.execute { sendApps(np.getStringList("icons")) }
             REQUEST -> executor.execute { start(id, np) }
             CONTROL -> runCatching { Base64.decode(np.getString("data", ""), Base64.DEFAULT) }.getOrNull()?.let { control(id, it) }
             STOP -> stop(id)
@@ -243,13 +186,41 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         return true
     }
 
-    private fun reportDrag(id: String, state: String, accepted: Boolean?) {
-        val np = NetworkPacket(DRAG_STATE)
-        np["sessionId"] = id
-        np["state"] = state
-        accepted?.let { np["accepted"] = it }
-        device.sendPacket(np)
+    // Icons are slow to draw, so they are sent only for the apps asked for
+    private fun sendApps(iconsFor: List<String>?) {
+        val pm = context.packageManager
+        val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .map { it.activityInfo.applicationInfo }
+            .distinctBy { it.packageName }
+            .filter { it.packageName != context.packageName }
+        fun reply(type: String, key: String, list: List<ApplicationInfo>, entry: JsonObjectBuilder.(ApplicationInfo) -> Unit) = device.sendPacket(
+            NetworkPacket(type).apply { this[key] = buildJsonArray { list.forEach { add(buildJsonObject { put("package", it.packageName); entry(it) }) } } }
+        )
+        if (iconsFor == null) {
+            return reply(APPS, "apps", apps) {
+                put("label", it.loadLabel(pm).toString())
+                put("system", it.flags and ApplicationInfo.FLAG_SYSTEM != 0)
+            }
+        }
+        apps.filter { it.packageName in iconsFor }.chunked(20).forEach { batch ->
+            reply(ICONS, "icons", batch) {
+                val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+                it.loadIcon(pm).apply { setBounds(0, 0, 64, 64) }.draw(Canvas(bitmap))
+                val png = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, png)
+                bitmap.recycle()
+                put("icon", Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP))
+            }
+        }
     }
+
+    private fun reportDrag(id: String, state: String, accepted: Boolean? = null) = device.sendPacket(
+        NetworkPacket(DRAG_STATE).apply {
+            this["sessionId"] = id
+            this["state"] = state
+            accepted?.let { this["accepted"] = it }
+        }
+    )
 
     private fun drag(id: String, np: NetworkPacket) {
         val action = np.getString("action", "")
@@ -260,18 +231,17 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         }
         catchers.remove(id)?.close()
         val live = sessions[id]
-        if (live == null && id != LEAP_DRAG_ID) {
+        if (live == null && id != SHARED_DRAG_ID) {
             np.payload?.close()
             return
         }
         val generation = drags.next(id)
         executor.execute {
             try {
-                // An app window is a display of its own, and so is where the drop has to happen; Phone Leap's is the phone's
                 val display = if (live?.app == true) live.session.awaitDisplayId() else Display.DEFAULT_DISPLAY
                 drags.run(id, generation, display, np)
             } finally {
-                np.payload?.close() // whatever the way out: the computer is waiting on it
+                np.payload?.close()
             }
         }
     }
@@ -279,24 +249,35 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
     private fun dragOut(id: String) {
         drags.cancel(id)
         val live = sessions[id] ?: return
-        val catcher = catchers[id] ?: catcher(id, live) ?: return reportDrag(id, "out_none", null)
+        val catcher = catchers[id] ?: catcher(id, live) ?: return reportDrag(id, "out_none")
         catcher.take(object : DragCatcher.Listener {
-            override fun ready() = reportDrag(id, "out_ready", null)
-            override fun none() = reportDrag(id, "out_none", null)
-            override fun lost() = reportDrag(id, "out_failed", null)
+            override fun ready() = reportDrag(id, "out_ready")
+            override fun none() = reportDrag(id, "out_none")
+            override fun lost() = reportDrag(id, "out_failed")
             override fun dropped(clip: ClipData) {
-                // Reading and sending block: not on the main thread
                 thread(name = "drag-out") { sendDragged(id, clip) }
             }
         })
     }
 
-    /** What Phone Leap's pointer dragged out of the phone. Reads and sends: not on the main thread. */
-    fun sendLeapDrag(clip: ClipData) = thread(name = "leap-drag-out") { sendDragged(LEAP_DRAG_ID, clip) }
+    fun sendSharedDrag(clip: ClipData) = thread(name = "shared-drag-out") { sendDragged(SHARED_DRAG_ID, clip) }
 
     private fun sendDragged(id: String, clip: ClipData) {
-        val packets = DragOutContent.packets(context, clip, DRAG_ITEM)
-        if (packets.isEmpty()) return reportDrag(id, "out_failed", null)
+        val items = (0 until clip.itemCount).map(clip::getItemAt)
+        val packets = items.mapNotNull { it.uri }
+            // Never our own files
+            .filter { it.scheme == ContentResolver.SCHEME_CONTENT && it.authority?.startsWith(context.packageName) == false }
+            .take(20)
+            .mapNotNull { uri ->
+                runCatching { FilesHelper.uriToNetworkPacket(context, uri, DRAG_ITEM) }.getOrNull()
+                    ?.takeIf { (it.payloadSize <= DragRequest.MAX_FILE_BYTES).also { fits -> if (!fits) it.payload?.close() } }
+            }.ifEmpty {
+            val text = items.mapNotNull { item ->
+                item.text?.toString() ?: item.uri?.takeIf { it.scheme == "http" || it.scheme == "https" }?.toString()
+            }.joinToString("\n")
+            listOfNotNull(DragRequest.text(text)?.let { NetworkPacket(DRAG_ITEM).apply { this["text"] = it } })
+        }
+        if (packets.isEmpty()) return reportDrag(id, "out_failed")
         packets.forEachIndexed { index, packet ->
             packet["sessionId"] = id
             packet["index"] = index
@@ -319,16 +300,15 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         val notificationId = np.getStringOrNull("notificationId")?.takeIf { it.isNotEmpty() }
         val handoff = np.getBoolean("handoff", false)
         if (app && pkg == null && notificationId == null) return status(id, STATE_ERROR, context.getString(R.string.mirror_invalid_app))
-        // Android 13+ app windows capture only their own app's sound; otherwise the phone's whole output
+        // Android 13+ app windows capture only their own app's sound
         val audio = np.getBoolean("audio", false)
         val ownAppAudio = audio && app && Build.VERSION.SDK_INT >= 33
         val interactive = context.getSystemService(PowerManager::class.java).isInteractive
-        // Before Android 13 an app opened with the phone's screen off needs the phone awake: it stays dark
         val keepDark = app && !interactive && !OWN_DISPLAY_POWER
         val options = buildList {
             ScrcpySession.codecOption(np.getStringOrNull("codec"))?.let { add(it) }
             add("keep_active=true")
-            if (np.getBoolean("lockOnClose", false) || keepDark) add("power_off_on_close=true")
+            if (keepDark) add("power_off_on_close=true")
             if (app && OWN_DISPLAY_POWER) add("power_on=false")
             if (audio && !ownAppAudio) add("audio_codec=raw")
             if (app) {
@@ -341,32 +321,26 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
             }
         }
         stop(id)
-        // A dark phone drops input: wake it so the app is interactive from the start (the wake lock then holds it on)
+        // A dark phone drops input
         if (app && OWN_DISPLAY_POWER && !interactive) wakePhone()
-        val session = try {
-            startSession(options, audio && !ownAppAudio)
-        } catch (e: Exception) {
-            return status(id, STATE_ERROR, e.message)
-        }
+        val session = runCatching { startSession(options, audio && !ownAppAudio) }.getOrElse { return status(id, STATE_ERROR, it.message) }
         val handoffTask = lastForeground?.takeIf { handoff && it.id == np.getInt("handoffTaskId", -1) }
         val live = Live(session, pkg, handoffTask, app)
         sessions[id] = live
         updateAwake()
         if (app) watchApps()
-        // The server turns the screen on as it starts: turn it off once the video flows
-        val screenOff = keepDark || (np.getBoolean("screenOff", false) && interactive)
+        // The server turns the screen on: turn it off once video flows
         val video = object : FilterInputStream(session.videoInput) {
-            private var first = true
+            private var first = keepDark
 
             override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also {
                 if (first && it > 0) {
                     first = false
-                    if (screenOff) send(id, ScrcpyControl.displayPower(false))
+                    send(id, ScrcpyControl.displayPower(false))
                 }
             }
         }
         relay(VIDEO, id, video) {
-            // A new request may have replaced it under the same id
             if (sessions.remove(id, live)) {
                 live.close()
                 updateAwake()
@@ -380,79 +354,63 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
                 val uid = context.packageManager.getApplicationInfo(pkg, 0).uid
                 val capture = SelfAdb.open(context, "exec:" + AppAudioCapture.command(context, uid))
                 live.appAudio = capture
-                // Also when a stop came in between: the capture would go on, keeping the app silent on the phone
                 relay(AUDIO, id, capture.openInputStream()) { runCatching { capture.close() } }
             }
         }
         if (app && OWN_DISPLAY_POWER) executor.execute { wakeIfDark(id, live) }
         when {
-            // Move the task with its state; where that is not possible, start the app there
-            handoff -> if (handoffTask != null && Handoff.move(context, handoffTask, session.awaitDisplayId() ?: -1)) {
+            handoff && handoffTask != null && Handoff.move(context, handoffTask, session.awaitDisplayId() ?: -1) ->
                 checkHandoffSurvived(id, live, handoffTask)
-            } else {
-                pkg?.let { send(id, ScrcpyControl.startApp(it)) }
-            }
-            notificationId != null -> openNotification(id, live, notificationId, pkg)
-            app -> pkg?.let { send(id, ScrcpyControl.startApp(it)) }
+            !handoff && notificationId != null -> openNotification(id, live, notificationId, pkg)
+            app || handoff -> pkg?.let { send(id, ScrcpyControl.startApp(it)) }
         }
     }
 
-    /** Starts over where the ADB connection was dropped on the way: see [ScrcpySession.reconnected]. */
-    private fun startSession(options: List<String>, audio: Boolean): ScrcpySession {
-        var retries = START_RETRIES
-        while (true) {
-            val session = ScrcpySession(context, options, audio = audio)
-            val failure = runCatching { session.start() }.exceptionOrNull()
-            if (session.reconnected && retries-- > 0 && !Thread.currentThread().isInterrupted) {
-                Log.w(TAG, "ADB reconnected while a session started, starting it again", failure)
-                session.close()
-                continue
-            }
-            if (failure != null) throw failure
-            return session
+    // Retries when ADB reconnected mid-start
+    private fun startSession(options: List<String>, audio: Boolean, retries: Int = 2): ScrcpySession {
+        val session = ScrcpySession(context, options, audio = audio)
+        val failure = runCatching { session.start() }.exceptionOrNull()
+        if (session.reconnected && retries > 0 && !Thread.currentThread().isInterrupted) {
+            session.close()
+            return startSession(options, audio, retries - 1)
         }
+        return session.also { failure?.let { throw it } }
     }
 
-    /** A new app window's display may turn off only a moment after it appears, when the phone dozes: watch it for a while. */
+    // A new app display may turn off a moment after it appears when the phone dozes
     private fun wakeIfDark(id: String, live: Live) {
         val display = live.session.awaitDisplayId() ?: return
-        repeat(DARK_CHECKS) {
+        repeat(15) {
             if (sessions[id] !== live) return
             if (displayOff(display)) return wake(id, live)
-            Thread.sleep(DARK_CHECK_MS)
+            Thread.sleep(200)
         }
     }
 
-    /**
-     * Opening a window's app on the phone (launcher, recents, a notification) moves its task to the phone's screen, and the
-     * window's display is left empty and black: end the session then, which closes the window. Android tells only system
-     * apps about task changes, so the task list is polled while there are app windows.
-     */
+    // Polls tasks to end a session whose app was opened on the phone (only system apps get told about task changes)
     private fun watchApps() {
         if (!watchingApps.compareAndSet(false, true)) return
-        val started = runCatching {
+        runCatching {
             executor.execute {
                 try {
                     while (sessions.values.any { it.app }) {
-                        Thread.sleep(MOVED_CHECK_MS)
+                        Thread.sleep(1000)
                         checkMovedToPhone()
                     }
                 } catch (_: InterruptedException) {
-                    return@execute // the plugin is going away
+                    return@execute
                 } finally {
                     watchingApps.set(false)
                 }
-                // A window may have opened after the last look
                 if (sessions.values.any { it.app }) watchApps()
             }
-        }
-        if (started.isFailure) watchingApps.set(false)
+        }.onFailure { watchingApps.set(false) }
     }
 
     private fun checkMovedToPhone() {
         val apps = sessions.filterValues { it.app && !it.moved && it.session.displayId != null }
         if (apps.isEmpty()) return
-        val stacks = Handoff.stacks(context) ?: return // no answer: nothing is known to have moved
+        val stacks = Handoff.stacks(context) ?: return
         for ((id, live) in apps) {
             val display = live.session.displayId ?: continue
             val top = Handoff.top(context, stacks, display)
@@ -460,51 +418,60 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
                 live.shown = top
                 continue
             }
-            // Gone from the window's display: closed (the window stays, to start it again), or moved to the phone's screen
             val shown = live.shown ?: continue
             if (Handoff.displayOf(stacks, shown.id) != Display.DEFAULT_DISPLAY || sessions[id] !== live) continue
-            Log.i(TAG, "${shown.packageName} (task ${shown.id}) went from app window $id to the phone's screen, closing the window")
             live.moved = true
-            status(id, STATE_MOVED_TO_PHONE)
+            status(id, "moved_to_phone")
             stopUnlessStopped(id, live)
         }
     }
 
-    /** A computer that does not know moved_to_phone (an older version) leaves the session running: stop it here then. */
+    // For older desktops that don't know moved_to_phone
     private fun stopUnlessStopped(id: String, live: Live) = runCatching {
         executor.execute {
-            try {
-                Thread.sleep(MOVED_STOP_MS)
-            } catch (_: InterruptedException) {
-                return@execute
-            }
-            if (sessions[id] !== live) return@execute
+            if (runCatching { Thread.sleep(5000) }.isFailure || sessions[id] !== live) return@execute
             stop(id)
             status(id, STATE_STOPPED)
         }
     }
 
-    /** Some apps close themselves when moved to another display: start them afresh in the window then. */
+    // Some apps close themselves when moved to another display
     private fun checkHandoffSurvived(id: String, live: Live, task: Handoff.Task) = executor.execute {
-        Thread.sleep(HANDOFF_CHECK_MS)
-        if (sessions[id] !== live) return@execute
-        val exists = Handoff.exists(context, task.id)
-        Log.i(TAG, "Hand-off of ${task.packageName} (task ${task.id}) to app window $id: task ${if (exists) "kept" else "gone, starting the app there"}")
-        if (exists) return@execute
+        Thread.sleep(2000)
+        if (sessions[id] !== live || Handoff.exists(context, task.id)) return@execute
         live.handoff = null
         send(id, ScrcpyControl.startApp(task.packageName))
     }
 
-    /** Opens the notification's target in the window; where it is gone, the app's own start screen. */
     private fun openNotification(id: String, live: Live, notificationId: String, packageName: String?) {
         val display = live.session.awaitDisplayId() ?: return
         val pkg = packageName?.takeIf(ScrcpySession::isValidPackageName) ?: live.packageName
-        // A running app would only come to the front on the phone's screen
         pkg?.let { Handoff.find(context, it) }?.let { Handoff.move(context, it, display) }
-        if (!NotificationOpener.open(context, notificationId, display) && pkg != null) send(id, ScrcpyControl.startApp(pkg))
+        if (!sendNotificationIntent(notificationId, display) && pkg != null) send(id, ScrcpyControl.startApp(pkg))
     }
 
-    /** Phone Leap's pointer left the phone with the button held: passes the app in front to [offer] (package, task, label), or calls [onNone] when there is none. */
+    private fun sendNotificationIntent(notificationId: String, displayId: Int): Boolean {
+        val sent = ArrayBlockingQueue<Boolean>(1)
+        NotificationReceiver.RunCommand(context) { service ->
+            sent.offer(runCatching {
+                val sbn = service.activeNotifications.firstOrNull { NotificationsPlugin.getNotificationKeyCompat(it) == notificationId }
+                val intent = sbn?.notification?.contentIntent ?: return@runCatching false
+                val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
+                if (Build.VERSION.SDK_INT >= 36) {
+                    options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS)
+                } else if (Build.VERSION.SDK_INT >= 34) {
+                    @Suppress("DEPRECATION")
+                    options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                }
+                intent.send(context, 0, null, null, null, null, options.toBundle())
+                if (sbn.notification.flags and Notification.FLAG_AUTO_CANCEL != 0) service.cancelNotification(sbn.key)
+                true
+            }.getOrDefault(false))
+        }
+        return sent.poll(3, TimeUnit.SECONDS) == true
+    }
+
+    // Share input devices left the phone with the button held: offer the foreground app (package, task, label)
     fun offerHandoff(onNone: () -> Unit, offer: (String, Int, String) -> Unit) = runCatching {
         executor.execute {
             val task = Handoff.foreground(context) ?: return@execute onNone()
@@ -522,17 +489,13 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         val moved = task != null && Handoff.move(context, task, 0)
         stop(id)
         status(id, STATE_STOPPED)
-        // The display hands its apps to the phone's screen as the server exits
         live.session.awaitExit()
         wakePhone()
         val pkg = task?.packageName ?: live.packageName
         if (!moved && pkg != null) Handoff.bringToFront(context, pkg, task?.component)
     }
 
-    /** KEYCODE_WAKEUP, on the phone's own screen. */
-    private fun wakePhone() {
-        runCatching { SelfAdb.shell(context, "input keyevent 224") }
-    }
+    private fun wakePhone() = runCatching { SelfAdb.shell(context, "input keyevent 224") }
 
     private fun stop(id: String) {
         drags.cancel(id)
@@ -551,29 +514,14 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         private const val DRAG = "kdeconnect.mirror.drag"
         private const val DRAG_STATE = "kdeconnect.mirror.drag.state"
         private const val DRAG_ITEM = "kdeconnect.mirror.drag.item"
-        private const val LEAP_DRAG_ID = "leap"
-        private const val HANDOFF_CHECK_MS = 2000L
-        private const val PREF_OPEN_ON_PC = "mirror_open_on_pc"
+        private const val SHARED_DRAG_ID = "shared"
         private const val STATUS = "kdeconnect.mirror.status"
         private const val APPS = "kdeconnect.mirror.apps"
         private const val ICONS = "kdeconnect.mirror.icons"
         private const val VIDEO = "kdeconnect.mirror.video"
         private const val AUDIO = "kdeconnect.mirror.audio"
-        private const val STATE_SCREEN_OFF = "screen_off"
-        private const val STATE_SCREEN_ON = "screen_on"
-        private const val STATE_MOVED_TO_PHONE = "moved_to_phone"
-        private const val MOVED_CHECK_MS = 1000L
-        private const val MOVED_STOP_MS = 5000L
 
-        /** scrcpy puts virtual displays in their own display group, with their own power state, from Android 13. */
+        // Android 13+: virtual displays have their own power state
         private val OWN_DISPLAY_POWER = Build.VERSION.SDK_INT >= 33
-
-        private const val TAG = "KDE/ScreenMirror"
-
-        private const val WAKE_INTERVAL_MS = 1500L
-
-        private const val START_RETRIES = 2
-        private const val DARK_CHECKS = 15
-        private const val DARK_CHECK_MS = 200L
     }
 }

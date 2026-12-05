@@ -19,14 +19,10 @@ class ScrcpyControlTest {
     }
 
     @Test
-    fun pressesWakeADarkWindow() {
+    fun onlyPressesWakeADarkWindow() {
         Assert.assertTrue(ScrcpyControl.isPress(mouse(ScrcpyControl.ACTION_DOWN)))
         Assert.assertTrue(ScrcpyControl.isPress(ScrcpyControl.keycode(ScrcpyControl.ACTION_DOWN, 29)))
         Assert.assertTrue(ScrcpyControl.isPress(text("a")))
-    }
-
-    @Test
-    fun movesAndReleasesDoNot() {
         Assert.assertFalse(ScrcpyControl.isPress(mouse(ScrcpyControl.ACTION_UP)))
         Assert.assertFalse(ScrcpyControl.isPress(mouse(ScrcpyControl.ACTION_MOVE)))
         Assert.assertFalse(ScrcpyControl.isPress(mouse(ScrcpyControl.ACTION_HOVER_MOVE)))

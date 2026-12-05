@@ -191,10 +191,7 @@ class DeviceFragment : BaseFragment<ActivityDeviceBinding>() {
         refreshUI()
     }
 
-    /**
-     * With the ADB setup done the app grants a plugin's permissions itself, in one tap. Without it, when the user prefers, or
-     * when that did not work, the plugin's own dialog asks the user, as ever.
-     */
+    // Grants permissions through ADB when set up, else falls back to the plugin's own dialog
     private fun askPermissions(plugin: Plugin, optional: Boolean) {
         val activity = mActivity ?: return
         if (plugin.openPermissionsSetup(activity)) return
@@ -220,7 +217,6 @@ class DeviceFragment : BaseFragment<ActivityDeviceBinding>() {
                     }
                     device?.launchBackgroundReloadPluginsFromSettings()
                     if (!granted()) {
-                        // Nothing left for ADB (a plugin's own question remains), or it failed
                         if (!ran || plugin.adbGrantCommands(optional).isNotEmpty()) Toast.makeText(app, R.string.adb_grant_failed, Toast.LENGTH_LONG).show()
                         manual()
                     }

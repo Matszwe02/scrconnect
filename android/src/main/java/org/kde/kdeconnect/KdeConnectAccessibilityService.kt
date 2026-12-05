@@ -84,7 +84,7 @@ open class KdeConnectAccessibilityService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
-        KdeConnect.getInstance().reloadAllDevicePlugins() // plugins that need this service check their permissions again
+        KdeConnect.getInstance().reloadAllDevicePlugins()
         cursorView = View.inflate(baseContext, R.layout.mouse_receiver_cursor, null).apply {
             // https://developer.android.com/training/system-ui/navigation.html#behind
             systemUiVisibility = (View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
@@ -155,7 +155,6 @@ open class KdeConnectAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Shows the cursor here until [hideCursorNow]; Phone Leap's shell input tracks the position itself. */
     fun showCursorAt(px: Int, py: Int) {
         runHandler.post {
             runHandler.removeCallbacks(hideRunnable)

@@ -20,27 +20,11 @@ Kirigami.ScrollablePage {
     }
 
     Kirigami.FormLayout {
-        QQC2.CheckBox {
-            Kirigami.FormData.label: i18nd("kdeconnect-plugins", "Phone screen:")
-            text: i18nd("kdeconnect-plugins", "Turn off while the whole screen is mirrored")
-            checked: config.getBool("screenOffScreen", false)
-            onToggled: config.set("screenOffScreen", checked)
-        }
-        QQC2.CheckBox {
-            text: i18nd("kdeconnect-plugins", "Turn off while app windows are open")
-            checked: config.getBool("screenOffApps", false)
-            onToggled: config.set("screenOffApps", checked)
-        }
-        QQC2.CheckBox {
-            text: i18nd("kdeconnect-plugins", "Lock the phone when a window closes")
-            checked: config.getBool("lockOnClose", false)
-            onToggled: config.set("lockOnClose", checked)
-        }
         QQC2.Label {
             Kirigami.FormData.label: i18nd("kdeconnect-plugins", "Sound:")
             Layout.maximumWidth: Kirigami.Units.gridUnit * 25
             wrapMode: Text.WordWrap
-            text: i18nd("kdeconnect-plugins", "An app window takes only its own app's sound (Android 13 and newer; before, the whole phone's), the whole screen takes all of it.")
+            text: i18nd("kdeconnect-plugins", "App windows play only their own app's sound (Android 13+); the whole screen plays everything.")
         }
         QQC2.CheckBox {
             text: i18nd("kdeconnect-plugins", "Play it on this computer instead of the phone")
@@ -58,7 +42,6 @@ Kirigami.ScrollablePage {
             columnSpacing: Kirigami.Units.largeSpacing
             Repeater {
                 model: [
-                    i18nd("kdeconnect-plugins", "Right click"), i18nd("kdeconnect-plugins", "Back"),
                     i18nd("kdeconnect-plugins", "Middle click"), i18nd("kdeconnect-plugins", "Home"),
                     "Alt+B · Alt+H · Alt+S", i18nd("kdeconnect-plugins", "Back · Home · Recent apps"),
                     "Alt+N · Alt+Shift+N", i18nd("kdeconnect-plugins", "Open · close the notifications"),
@@ -77,7 +60,7 @@ Kirigami.ScrollablePage {
             Kirigami.FormData.label: i18nd("kdeconnect-plugins", "App hand-off:")
             Layout.maximumWidth: Kirigami.Units.gridUnit * 25
             wrapMode: Text.WordWrap
-            text: i18nd("kdeconnect-plugins", "With Phone Leap, drag an app out of the phone's screen and it opens in a window here. Drag the window past the phone's screen edge to give it back. On Wayland desktops other than Plasma, windows cannot be dragged back: use Alt+P.")
+            text: i18nd("kdeconnect-plugins", "With Share input devices, drag an app out of the phone's screen to open it in a window here; drag the window past the edge to give it back (Alt+P on Wayland desktops other than Plasma).")
         }
     }
 }

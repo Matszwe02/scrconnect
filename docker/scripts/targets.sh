@@ -100,7 +100,7 @@ flatpak() {
   (
     cd $W
     flatpak-builder --force-clean --disable-cache --disable-rofiles-fuse --repo=repo build-dir local.scrconnect.App.yml
-    flatpak build-bundle repo "../$OUT" local.scrconnect.App
+    command flatpak build-bundle repo "../$OUT" local.scrconnect.App
   )
   rm -rf $W
   if [ -n "$OWNER" ]; then chown "$OWNER" dist "$OUT"; fi

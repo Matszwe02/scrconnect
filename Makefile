@@ -22,7 +22,7 @@ cd dist && sha256sum -- *.apk *.AppImage *.flatpak *.tar.xz > SHA256SUMS 2>/dev/
 ls -lh dist
 endef
 
-.PHONY: build desktop appimage flatpak apk bundle
+.PHONY: build desktop appimage flatpak apk bundle install
 
 build:
 	$(MAKE) --no-print-directory desktop appimage flatpak apk
@@ -58,3 +58,7 @@ apk:
 	$(call docker_run,android,apk)
 	$(call prune,SCR_Connect-*-android*.apk)
 	$(call finish)
+
+# install the freshly built apk on the device connected over adb
+install: apk
+	adb install -r "$$(ls -t dist/SCR_Connect-$(VERSION)-android*.apk | head -n1)"

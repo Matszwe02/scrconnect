@@ -122,6 +122,12 @@ class ShareActivity : BaseActivity<ActivityShareBinding>() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Opened as a browser: share the link like a sent URL
+        if (intent.action == Intent.ACTION_VIEW && intent.dataString != null) {
+            intent = Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, intent.dataString)
+        }
         super.onCreate(savedInstanceState)
 
         shareStarted = savedInstanceState?.getBoolean(KEY_SHARE_STARTED) ?: false

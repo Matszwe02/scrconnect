@@ -1,4 +1,4 @@
-# Builds everything with docker/build.sh and attaches it to the published release (manual runs: artifacts only).
+# Builds everything with make build and attaches it to the published release (manual runs: artifacts only).
 # Optional APK signing secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
 name: Release
 
@@ -30,7 +30,7 @@ jobs:
           path: .cache/ccache
           key: ccache-desktop-${{ github.sha }}
           restore-keys: ccache-desktop-
-      - run: docker/build.sh desktop appimage
+      - run: make desktop appimage
       - run: GZIP=-3 tar -czf bundle.tar.gz scrconnect-linux-unpacked
       - uses: actions/upload-artifact@v4
         with:
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: bundle
-      - run: tar -xzf bundle.tar.gz && docker/build.sh flatpak
+      - run: tar -xzf bundle.tar.gz && make flatpak
       - uses: actions/upload-artifact@v4
         with:
           name: release-flatpak
@@ -79,7 +79,7 @@ jobs:
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: docker/build.sh apk
+        run: make apk
       - uses: actions/upload-artifact@v4
         with:
           name: release-apk

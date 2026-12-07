@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build steps run inside the docker/build.sh images: targets.sh <desktop|appimage|flatpak|apk>. Outputs go to dist/.
+# Build steps run inside the make build images: targets.sh <desktop|appimage|flatpak|apk>. Outputs go to dist/.
 set -e
 cd "$(dirname "$0")/../.."
 ROOT=$PWD

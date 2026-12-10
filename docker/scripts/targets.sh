@@ -106,6 +106,21 @@ flatpak() {
   if [ -n "$OWNER" ]; then chown "$OWNER" dist "$OUT"; fi
 }
 
+# make flatpak-install: export into a persistent local repo, no .flatpak bundle
+flatpak_install() {
+  W=flatpak-build R=.cache/flatpak-repo
+  rm -rf $W
+  mkdir $W
+  cp -a $B $W/bundle
+  cp docker/packaging/flatpak/local.scrconnect.App.yml $W/
+  (
+    cd $W
+    flatpak-builder --force-clean --disable-cache --disable-rofiles-fuse --repo="$ROOT/$R" build-dir local.scrconnect.App.yml
+  )
+  rm -rf $W
+  if [ -n "$OWNER" ]; then chown -R "$OWNER" $R; fi
+}
+
 apk() {
   case "$KEYSTORE_FILE" in ""|/*) ;; *) KEYSTORE_FILE="$ROOT/$KEYSTORE_FILE" ;; esac
   cd android

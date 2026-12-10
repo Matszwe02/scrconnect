@@ -22,7 +22,7 @@ cd dist && sha256sum -- *.apk *.AppImage *.flatpak *.tar.xz > SHA256SUMS 2>/dev/
 ls -lh dist
 endef
 
-.PHONY: build desktop appimage flatpak apk bundle install
+.PHONY: build desktop appimage flatpak apk bundle install flatpak-install
 
 build:
 	$(MAKE) --no-print-directory desktop appimage flatpak apk
@@ -62,3 +62,15 @@ apk:
 # install the freshly built apk on the device connected over adb
 install: apk
 	adb install -r "$$(ls -t dist/SCR_Connect-$(VERSION)-android*.apk | head -n1)"
+
+# build into a local flatpak repo (skips the slow .flatpak bundle compression), install from it, stop every old daemon (start it yourself afterwards)
+flatpak-install: bundle
+	@echo "==> flatpak-install"
+	mkdir -p .cache/home
+	docker run --rm --privileged -e VERSION -e OWNER="$$(id -u):$$(id -g)" -v "$(ROOT):/src" -w /src \
+		ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08 sh docker/scripts/targets.sh flatpak_install
+	flatpak remote-add --user --if-not-exists --no-gpg-verify scrconnect-local "file://$(ROOT)/.cache/flatpak-repo"
+	flatpak install --user -y --noninteractive --reinstall scrconnect-local local.scrconnect.App
+	-flatpak kill local.scrconnect.App
+	-pkill -f '^/app/usr/bin/kdeconnect'; sleep 2; pkill -9 -f '^/app/usr/bin/kdeconnect'
+	-pid=$$(gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.GetConnectionUnixProcessID org.kde.kdeconnect 2>/dev/null | grep -o '[0-9]\+' | tail -n1); [ -z "$$pid" ] || kill "$$pid"

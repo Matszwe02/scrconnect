@@ -16,7 +16,6 @@
 #include <QJsonDocument>
 #include <QLocalSocket>
 #include <QProcess>
-#include <QStandardPaths>
 #include <QTimer>
 #include <QUuid>
 #include <QtEndian>
@@ -128,7 +127,8 @@ const QString kSharedDragId = u"shared"_s;
 
 QString dragOutRoot()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + u"/dragout"_s;
+    // Not CacheLocation: in Flatpak other apps, such as browsers, cannot read it
+    return QDir::homePath() + u"/.cache/scrconnect/dragout"_s;
 }
 }
 

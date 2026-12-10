@@ -49,6 +49,9 @@ const QHash<int, int> kKeys = {
     {Qt::Key_PageDown, 93},
 };
 
+// Ctrl shortcuts for the phone's text fields: select all, copy, cut, undo
+const QHash<int, int> kCtrlKeys{{Qt::Key_A, 29}, {Qt::Key_C, 31}, {Qt::Key_X, 52}, {Qt::Key_Z, 54}};
+
 int androidMetaState(Qt::KeyboardModifiers modifiers)
 {
     return (modifiers & Qt::ShiftModifier ? 0x1 : 0) | (modifiers & Qt::AltModifier ? 0x2 : 0) | (modifiers & Qt::ControlModifier ? 0x1000 : 0)
@@ -631,6 +634,9 @@ void MirrorWindow::keyPressEvent(QKeyEvent *event)
         if (const QString text = QApplication::clipboard()->text(); !text.isEmpty()) {
             send(Scrcpy::pasteText(text));
         }
+    } else if ((mods & ~Qt::ShiftModifier) == Qt::ControlModifier && kCtrlKeys.contains(key)) {
+        sendKey(kCtrlKeys.value(key), true, androidMetaState(mods));
+        sendKey(kCtrlKeys.value(key), false, androidMetaState(mods));
     } else if (kKeys.contains(key)) {
         sendKey(kKeys.value(key), true, androidMetaState(mods));
     } else if (!(mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && !event->text().isEmpty() && event->text().at(0).isPrint()) {

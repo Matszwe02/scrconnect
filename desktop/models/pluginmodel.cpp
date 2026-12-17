@@ -106,6 +106,7 @@ bool PluginModel::setData(const QModelIndex &index, const QVariant &value, int r
     m_config->sync();
 
     if (ret) {
+        DeviceDbusInterface(m_deviceId).reloadPlugins();
         Q_EMIT dataChanged(index, index);
     }
 

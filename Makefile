@@ -3,6 +3,14 @@ ROOT := $(CURDIR)
 VERSION := $(shell v='$(or $(VERSION),dev-$(shell git rev-parse --short=7 HEAD 2>/dev/null || echo local))'; printf '%s' "$$v" | tr -c 'A-Za-z0-9._-' '_')
 export VERSION
 
+# local APK signing key, unless one is given in the environment
+ifeq ($(KEYSTORE_FILE)$(KEYSTORE_B64),)
+ifneq ($(wildcard .cache/signing/signing.env),)
+include .cache/signing/signing.env
+export KEYSTORE_FILE KEY_ALIAS KS_PASS KEY_PASS
+endif
+endif
+
 # docker_run <image> <target>: as the calling user, with the repository at /src
 define docker_run
 docker build -t scrconnect-$(1)-build -f docker/$(1).Dockerfile docker

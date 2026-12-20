@@ -143,6 +143,11 @@ void LanDeviceLink::dataReceived()
             // Needs investigation and upstreaming of the fix. QTBUG-62257
             connect(socket.data(), &QAbstractSocket::disconnected, socket.data(), &QAbstractSocket::readChannelFinished);
 
+            // Without keepalive a stream whose peer vanished (e.g. Wi-Fi dropped) stays open for ever
+            connect(socket.data(), &QAbstractSocket::connected, socket.data(), [sock = socket.data()] {
+                LanLinkProvider::configureSocket(sock);
+            });
+
             const QString address = m_socket->peerAddress().toString();
             const quint16 port = transferInfo[QStringLiteral("port")].toInt();
             socket->connectToHostEncrypted(address, port, QIODevice::ReadWrite);

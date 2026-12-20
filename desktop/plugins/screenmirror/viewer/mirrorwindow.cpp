@@ -194,7 +194,11 @@ MirrorWindow::MirrorWindow(const MirrorOptions &options)
     connect(&m_socket, &QLocalSocket::readyRead, this, &MirrorWindow::readVideo);
     connect(&m_socket, &QLocalSocket::disconnected, this, [this] {
         if (!m_sessionId.isEmpty()) {
-            endSession(m_image.isNull() ? i18n("The phone stopped before showing anything.") : i18n("Mirroring ended."));
+            if (!m_image.isNull()) {
+                close();
+                return;
+            }
+            endSession(i18n("The phone stopped before showing anything."));
         }
     });
     connect(m_drag, &MirrorDrag::touch, this, &MirrorWindow::sendTouch);

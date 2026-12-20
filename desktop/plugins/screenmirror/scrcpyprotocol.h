@@ -66,6 +66,7 @@ QByteArray backOrScreenOn(quint8 action);
 QByteArray expandNotificationPanel();
 QByteArray collapsePanels();
 QByteArray pasteText(const QString &text);
+QByteArray setClipboard(const QString &text);
 QByteArray setScreenPower(bool on);
 QByteArray resetVideo();
 QByteArray resizeDisplay(QSize size);

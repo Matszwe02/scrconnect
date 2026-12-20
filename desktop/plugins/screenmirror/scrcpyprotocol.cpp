@@ -182,6 +182,11 @@ QByteArray pasteText(const QString &text)
     return message(9, quint64(0), quint8(true), Utf8{text, kMaxClipboard}); // sequence 0: no acknowledgement
 }
 
+QByteArray setClipboard(const QString &text)
+{
+    return message(9, quint64(0), quint8(false), Utf8{text, kMaxClipboard}); // only fills the clipboard: no paste key
+}
+
 QByteArray setScreenPower(bool on)
 {
     return message(10, quint8(on));

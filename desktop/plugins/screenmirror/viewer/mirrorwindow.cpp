@@ -665,6 +665,13 @@ void MirrorWindow::keyPressEvent(QKeyEvent *event)
         if (const QString text = QApplication::clipboard()->text(); !text.isEmpty()) {
             send(Scrcpy::pasteText(text));
         }
+    } else if (mods == (Qt::ControlModifier | Qt::ShiftModifier) && key == Qt::Key_V) {
+        // Terminals paste with Ctrl+Shift+V: hand over the clipboard, then send the chord itself.
+        if (const QString text = QApplication::clipboard()->text(); !text.isEmpty()) {
+            send(Scrcpy::setClipboard(text));
+        }
+        sendKey(50, true, androidMetaState(mods)); // KEYCODE_V
+        sendKey(50, false, androidMetaState(mods));
     } else if ((mods & ~Qt::ShiftModifier) == Qt::ControlModifier && kCtrlKeys.contains(key)) {
         sendKey(kCtrlKeys.value(key), true, androidMetaState(mods));
         sendKey(kCtrlKeys.value(key), false, androidMetaState(mods));

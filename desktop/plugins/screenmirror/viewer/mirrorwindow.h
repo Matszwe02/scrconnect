@@ -86,6 +86,7 @@ private:
     void setScreenOff(bool off);
     void fitToPicture();
     void sendDisplaySize();
+    void requestDisplaySize();
     void flash(const QString &text, int milliseconds);
     QSize displaySize() const;
     QRectF pictureRect() const;
@@ -99,6 +100,9 @@ private:
     QLocalSocket m_socket;
     QTimer m_retryTimer;
     QTimer m_resizeTimer;
+    QTimer m_staleTimer;
+    bool m_resizePending = false;
+    bool m_stale = false; // picture is from before the last resize request
     Scrcpy::VideoParser m_parser;
     VideoDecoder m_decoder;
     QImage m_image;

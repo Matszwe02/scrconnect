@@ -31,6 +31,7 @@ namespace
 {
 const QString kKWin = u"org.kde.KWin"_s;
 const QSize kMinimumSize(200, 200);
+constexpr int kResizeThrottleMs = 100;
 // Qt key -> Android keycode, for the keys that do not produce text
 const QHash<int, int> kKeys = {
     {Qt::Key_Return, 66},
@@ -180,7 +181,16 @@ MirrorWindow::MirrorWindow(const MirrorOptions &options)
     };
     setUp(m_retryTimer, 3000, &MirrorWindow::start);
     setUp(m_resizeTimer, 150, [this] {
-        appMode() ? sendDisplaySize() : fitToPicture();
+        if (!appMode()) {
+            fitToPicture();
+        } else if (std::exchange(m_resizePending, false)) {
+            sendDisplaySize();
+            m_resizeTimer.start(kResizeThrottleMs);
+        }
+    });
+    setUp(m_staleTimer, 2000, [this] {
+        m_stale = false;
+        update();
     });
     setUp(m_hintTimer, 0, [this] {
         m_hint.clear();
@@ -421,7 +431,9 @@ void MirrorWindow::readVideo()
         case Scrcpy::VideoEvent::Size:
             m_frameSize = event.size;
             m_decoder.flush();
-            m_resizeTimer.start();
+            m_stale = false;
+            m_staleTimer.stop();
+            appMode() ? requestDisplaySize() : m_resizeTimer.start();
             break;
         case Scrcpy::VideoEvent::Frame:
             if (m_decoder.decode(event, m_image)) {
@@ -460,6 +472,9 @@ QRectF MirrorWindow::pictureRect() const
 {
     if (m_frameSize.isEmpty()) {
         return {};
+    }
+    if (m_stale) {
+        return rect();
     }
     const QSizeF size = QSizeF(m_frameSize).scaled(this->size(), Qt::KeepAspectRatio);
     return QRectF(QPointF((width() - size.width()) / 2, (height() - size.height()) / 2), size);
@@ -507,7 +522,17 @@ void MirrorWindow::paintEvent(QPaintEvent *)
 void MirrorWindow::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
-    m_resizeTimer.start();
+    appMode() ? requestDisplaySize() : m_resizeTimer.start();
+}
+
+void MirrorWindow::requestDisplaySize()
+{
+    if (m_resizeTimer.isActive()) {
+        m_resizePending = true;
+    } else {
+        sendDisplaySize();
+        m_resizeTimer.start(kResizeThrottleMs);
+    }
 }
 
 void MirrorWindow::fitToPicture()
@@ -537,6 +562,8 @@ void MirrorWindow::sendDisplaySize()
     }
     m_sentDisplaySize = displaySize();
     send(Scrcpy::resizeDisplay(m_sentDisplaySize));
+    m_stale = true;
+    m_staleTimer.start();
 }
 
 void MirrorWindow::sendKey(int keycode, bool down, int meta)

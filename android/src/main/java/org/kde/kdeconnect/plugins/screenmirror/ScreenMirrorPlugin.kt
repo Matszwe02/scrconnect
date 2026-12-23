@@ -85,6 +85,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
 
     @Volatile private var lastForeground: Handoff.Task? = null
     private val sessions = ConcurrentHashMap<String, Live>()
+    private val starting = ConcurrentHashMap.newKeySet<String>()
     private val controlSender = Executors.newSingleThreadExecutor()
     private val drags by lazy { DragHandler(context, ::reportDrag) } // the plugin's context is set after its constructor ran
     private val catchers = ConcurrentHashMap<String, DragCatcher>()
@@ -165,6 +166,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         drags.closeAll()
         catchers.values.forEach { it.close() }
         catchers.clear()
+        starting.clear() // a start still running closes its own session
         sessions.values.forEach { it.close() }
         sessions.clear()
         updateAwake()
@@ -176,7 +178,10 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         val id = np.getString("sessionId", "")
         when (np.type) {
             APPS_REQUEST -> executor.execute { sendApps(np.getStringList("icons")) }
-            REQUEST -> executor.execute { start(id, np) }
+            REQUEST -> if (starting.add(id)) executor.execute {
+                runCatching { start(id, np) }.onFailure { stop(id); status(id, STATE_ERROR, it.message) }
+                starting.remove(id)
+            }
             CONTROL -> runCatching { Base64.decode(np.getString("data", ""), Base64.DEFAULT) }.getOrNull()?.let { control(id, it) }
             STOP -> stop(id)
             OPEN -> executor.execute { sessions[id]?.let { openNotification(id, it, np.getString("notificationId", ""), np.getStringOrNull("package")) } }
@@ -320,13 +325,13 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
                 add("vd_destroy_content=false")
             }
         }
-        stop(id)
         // A dark phone drops input
         if (app && OWN_DISPLAY_POWER && !interactive) wakePhone()
         val session = runCatching { startSession(options, audio && !ownAppAudio) }.getOrElse { return status(id, STATE_ERROR, it.message) }
         val handoffTask = lastForeground?.takeIf { handoff && it.id == np.getInt("handoffTaskId", -1) }
         val live = Live(session, pkg, handoffTask, app)
-        sessions[id] = live
+        sessions.put(id, live)?.close()
+        if (id !in starting) return stop(id) // closed on the computer meanwhile
         updateAwake()
         if (app) watchApps()
         // The server turns the screen on: turn it off once video flows
@@ -484,7 +489,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
     }
 
     private fun handoffReturn(id: String) {
-        val live = sessions[id] ?: return
+        val live = sessions[id] ?: return stop(id)
         val task = live.handoff ?: live.session.displayId?.let { Handoff.top(context, it) }
         val moved = task != null && Handoff.move(context, task, 0)
         stop(id)
@@ -498,6 +503,7 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
     private fun wakePhone() = runCatching { SelfAdb.shell(context, "input keyevent 224") }
 
     private fun stop(id: String) {
+        starting.remove(id)
         drags.cancel(id)
         catchers.remove(id)?.close()
         sessions.remove(id)?.close()

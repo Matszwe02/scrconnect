@@ -156,6 +156,8 @@ object SelfAdb {
             abandoned.set(true)
             result.poll()?.let { return it.getOrThrow() }
         }
+        // Not a timeout: null would make the caller drop the connection that every session shares
+        if (Thread.currentThread().isInterrupted) throw IOException("Interrupted")
         return null
     }
 

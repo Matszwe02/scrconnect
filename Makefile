@@ -64,7 +64,7 @@ apk:
 	@echo "==> apk"
 	mkdir -p .cache/home dist
 	$(call docker_run,android,apk)
-	$(call prune,SCR_Connect-*-android*.apk)
+	$(call prune,SCR_Connect-*-android*.apk*)
 	$(call finish)
 
 # install the freshly built apk on the device connected over adb
@@ -77,6 +77,8 @@ flatpak-install: bundle
 	mkdir -p .cache/home
 	docker run --rm --privileged -e VERSION -e OWNER="$$(id -u):$$(id -g)" -v "$(ROOT):/src" -w /src \
 		ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08 sh docker/scripts/targets.sh flatpak_install
+# the runtime comes from Flathub; a user install only resolves dependencies from user remotes
+	flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 	flatpak remote-add --user --if-not-exists --no-gpg-verify scrconnect-local "file://$(ROOT)/.cache/flatpak-repo"
 	flatpak install --user -y --noninteractive --reinstall scrconnect-local local.scrconnect.App
 	-flatpak kill local.scrconnect.App

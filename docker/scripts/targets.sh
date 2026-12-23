@@ -91,34 +91,24 @@ appimage() {
   QT_QPA_PLATFORM=offscreen timeout 60 "$OUT" run kdeconnect-cli --version 2>&1 </dev/null | grep -qi 'kdeconnect-cli'
 }
 
+# flatpak [repo]: the .flatpak bundle, or with a repo (make flatpak-install) only an export into that persistent repo
 flatpak() {
-  W=flatpak-build OUT=dist/SCR_Connect-$VERSION-x86_64.flatpak
+  W=flatpak-build R=${1:-$ROOT/flatpak-build/repo} OUT=dist/SCR_Connect-$VERSION-x86_64.flatpak
   rm -rf $W
   mkdir $W
   cp -a $B $W/bundle
   cp docker/packaging/flatpak/local.scrconnect.App.yml $W/
-  (
-    cd $W
-    flatpak-builder --force-clean --disable-cache --disable-rofiles-fuse --repo=repo build-dir local.scrconnect.App.yml
-    command flatpak build-bundle repo "../$OUT" local.scrconnect.App
-  )
+  (cd $W && flatpak-builder --force-clean --disable-cache --disable-rofiles-fuse --repo="$R" build-dir local.scrconnect.App.yml)
+  if [ -z "$1" ]; then
+    # --runtime-repo: lets whoever installs the bundle get the runtime without setting up Flathub first
+    command flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo "$R" "$OUT" local.scrconnect.App
+  fi
   rm -rf $W
-  if [ -n "$OWNER" ]; then chown "$OWNER" dist "$OUT"; fi
+  if [ -n "$OWNER" ]; then chown -R "$OWNER" "${1:-$OUT}"; fi
 }
 
-# make flatpak-install: export into a persistent local repo, no .flatpak bundle
 flatpak_install() {
-  W=flatpak-build R=.cache/flatpak-repo
-  rm -rf $W
-  mkdir $W
-  cp -a $B $W/bundle
-  cp docker/packaging/flatpak/local.scrconnect.App.yml $W/
-  (
-    cd $W
-    flatpak-builder --force-clean --disable-cache --disable-rofiles-fuse --repo="$ROOT/$R" build-dir local.scrconnect.App.yml
-  )
-  rm -rf $W
-  if [ -n "$OWNER" ]; then chown -R "$OWNER" $R; fi
+  flatpak "$ROOT/.cache/flatpak-repo"
 }
 
 apk() {

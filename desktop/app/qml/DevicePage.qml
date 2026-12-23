@@ -218,18 +218,16 @@ Kirigami.ScrollablePage {
                 device: root.currentDevice
             },
             PluginItem {
-                readonly property QtObject mirror: ScreenMirrorDbusInterfaceFactory.create(root.currentDevice.id())
                 pluginName: "screenmirror"
                 name: i18nd("kdeconnect-app", "Mirror phone screen")
-                onClick: () => mirror.openViewer(true)
+                onClick: () => ScreenMirrorDbusInterfaceFactory.create(root.currentDevice.id()).openViewer(true)
                 section: "action"
                 device: root.currentDevice
             },
             PluginItem {
-                readonly property QtObject mirror: ScreenMirrorDbusInterfaceFactory.create(root.currentDevice.id())
                 pluginName: "screenmirror"
                 name: i18nd("kdeconnect-app", "Mirror a phone app…")
-                onClick: () => mirror.openViewer(false)
+                onClick: () => ScreenMirrorDbusInterfaceFactory.create(root.currentDevice.id()).openViewer(false)
                 section: "action"
                 device: root.currentDevice
             },

@@ -82,6 +82,7 @@ int carryDrag(const QStringList &files, const QString &textFile)
     auto *mime = new QMimeData;
     if (file.isOpen()) {
         mime->setText(QString::fromUtf8(file.readAll()));
+        file.remove();
     } else {
         mime->setUrls(fileUrls(files));
     }

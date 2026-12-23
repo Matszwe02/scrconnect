@@ -80,7 +80,10 @@ class WebcamPlugin : ScrcpyPlugin() {
         val id = np.getString("streamId", "")
         when (np.type) {
             CAMERAS_REQUEST -> executor.execute { sendCameras() }
-            START -> if (pending.add(id)) starter.execute { try { start(id, np) } finally { pending.remove(id) } }
+            START -> if (pending.add(id)) starter.execute {
+                runCatching { start(id, np) }.onFailure { streams.remove(id)?.session?.close(); status(id, STATE_ERROR, it.message) }
+                pending.remove(id)
+            }
             STOP -> streams.remove(id)?.session?.close() ?: pending.remove(id)
         }
         return true

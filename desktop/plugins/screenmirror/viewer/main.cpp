@@ -182,7 +182,7 @@ int main(int argc, char **argv)
     parser.addOption({u"handoff"_s, i18n("App hand-off: open the window under the pointer at this position and let it follow the pointer"), u"x,y"_s});
     parser.addOption({u"ghost"_s, i18n("With --handoff: show a blank window right away; the app is attached to it over D-Bus"), u"token"_s});
     parser.addOption({u"carry"_s, i18n("Drag the files given as arguments, under the pointer")});
-    parser.addOption({u"carry-text"_s, i18n("Drag the text in this file, under the pointer"), u"file"_s});
+    parser.addOption({u"carry-text"_s, i18n("Drag the text in this file, under the pointer; the file is deleted"), u"file"_s});
     parser.process(app);
 
     if (parser.isSet(u"carry"_s) || parser.isSet(u"carry-text"_s)) {

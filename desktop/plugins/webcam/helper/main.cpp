@@ -402,11 +402,8 @@ private:
         if (!m_parser.error().isEmpty()) {
             m_socket.abort();
         } else if (decoded) {
-            const int rotation = m_spec.value("rotation"_L1).toInt();
-            QImage picture = rotation ? m_picture.transformed(QTransform().rotate(rotation)) : m_picture;
-            if (m_spec.value("mirror"_L1).toBool()) {
-                picture = std::move(picture).mirrored(true, false);
-            }
+            // Rotated, then mirrored
+            QImage picture = m_picture.transformed(QTransform().scale(m_spec.value("mirror"_L1).toBool() ? -1 : 1, 1).rotate(m_spec.value("rotation"_L1).toInt()));
             if (picture.size() != m_frameSize) {
                 QImage frame(m_frameSize, QImage::Format_RGB32);
                 frame.fill(Qt::black);

@@ -122,12 +122,12 @@ void WebcamPlugin::startHelper()
     m_restartPending = false;
     QJsonArray cameras;
     for (const QString &facing : {u"front"_s, u"back"_s}) {
-        for (const QJsonValue &value : std::as_const(m_cameras)) {
-            const QJsonObject camera = value.toObject();
-            if (camera.value("facing"_L1).toString() != facing) {
-                continue;
-            }
-            // The size nearest to 720p
+        // The first camera facing that way, at the size nearest to 720p
+        const auto found = std::find_if(m_cameras.cbegin(), m_cameras.cend(), [&facing](const QJsonValue &c) {
+            return c["facing"_L1].toString() == facing;
+        });
+        if (found != m_cameras.cend()) {
+            const QJsonObject camera = found->toObject();
             const QJsonArray sizes = camera.value("sizes"_L1).toArray();
             const auto distance = [](const QJsonValue &s) { return std::abs(s[0].toInt() - 1280) + std::abs(s[1].toInt() - 720); };
             const auto nearest = std::min_element(sizes.begin(), sizes.end(), [&](const QJsonValue &a, const QJsonValue &b) { return distance(a) < distance(b); });
@@ -141,7 +141,6 @@ void WebcamPlugin::startHelper()
                 {u"rotation"_s, config()->getInt(facing + u"Rotation"_s, 0)},
                 {u"mirror"_s, config()->getBool(facing + u"Mirror"_s, false)},
             });
-            break;
         }
     }
     const QString program = StreamRelay::clientProgram(u"kdeconnect-webcam"_s);

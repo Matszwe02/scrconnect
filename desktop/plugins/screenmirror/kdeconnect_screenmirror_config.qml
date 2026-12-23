@@ -46,7 +46,7 @@ Kirigami.ScrollablePage {
                     "Alt+B · Alt+H · Alt+S", i18nd("kdeconnect-plugins", "Back · Home · Recent apps"),
                     "Alt+N · Alt+Shift+N", i18nd("kdeconnect-plugins", "Open · close the notifications"),
                     "Ctrl+O · Ctrl+Shift+O", i18nd("kdeconnect-plugins", "Phone screen off · on"),
-                    "Ctrl+V", i18nd("kdeconnect-plugins", "Paste this computer's clipboard"),
+                    "Ctrl+V · Ctrl+Shift+V", i18nd("kdeconnect-plugins", "Paste this computer's clipboard · in a terminal"),
                     "Alt+P", i18nd("kdeconnect-plugins", "Move an app window back to the phone"),
                     i18nd("kdeconnect-plugins", "Ctrl+right click"), i18nd("kdeconnect-plugins", "Menu: phone screen off, move an app window back")
                 ]

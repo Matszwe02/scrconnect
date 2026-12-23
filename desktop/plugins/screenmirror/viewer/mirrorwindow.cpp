@@ -289,20 +289,19 @@ void MirrorWindow::start()
         return;
     }
     m_screenOff = false;
-    if (!m_options.attachSession.isEmpty()) {
-        m_sessionId = std::exchange(m_options.attachSession, {});
-        m_sentDisplaySize = {};
-    } else {
-        m_sentDisplaySize = appMode() ? displaySize() : QSize();
-        m_sessionId = m_plugin
-                          .startSession(appMode() ? u"app"_s : u"screen"_s,
-                                        m_options.packageName,
-                                        {{u"width"_s, m_sentDisplaySize.width()}, {u"height"_s, m_sentDisplaySize.height()}, {u"codec"_s, VideoDecoder::preferredCodec()}})
-                          .value();
-        if (m_sessionId.isEmpty()) {
-            endSession(i18n("Could not start mirroring. Is the phone connected, with screen mirroring enabled?"));
-            return;
-        }
+    QVariantMap request = std::exchange(m_options.opening, {});
+    request.insert(u"codec"_s, VideoDecoder::preferredCodec());
+    if (appMode()) {
+        m_scale = devicePixelRatioF();
+        m_sentDisplaySize = displaySize();
+        request.insert(u"width"_s, m_sentDisplaySize.width());
+        request.insert(u"height"_s, m_sentDisplaySize.height());
+        request.insert(u"dpi"_s, qRound(160 * m_scale)); // 1 dp is 1 logical pixel
+    }
+    m_sessionId = m_plugin.startSession(appMode() ? u"app"_s : u"screen"_s, m_options.packageName, request).value();
+    if (m_sessionId.isEmpty()) {
+        endSession(i18n("Could not start mirroring. Is the phone connected, with screen mirroring enabled?"));
+        return;
     }
     setMessage(i18n("Starting on your phone…"));
     m_socket.connectToServer(u"kdeconnect-mirror-"_s + m_sessionId);
@@ -347,7 +346,7 @@ void MirrorWindow::onStatus(const QString &sessionId, const QString &state, cons
     }
 }
 
-void MirrorWindow::attach(const QString &sessionId, const QString &packageName, const QString &label)
+void MirrorWindow::takeOver(const QString &packageName, const QString &label, int taskId)
 {
     if (!isGhost()) {
         return;
@@ -356,7 +355,7 @@ void MirrorWindow::attach(const QString &sessionId, const QString &packageName, 
     m_options.ghostToken.clear();
     m_options.packageName = packageName;
     m_options.label = label;
-    m_options.attachSession = sessionId;
+    m_options.opening = handoffOf(taskId);
     setWindowTitle(label.isEmpty() ? i18n("Phone") : label);
     start();
 }
@@ -549,7 +548,7 @@ void MirrorWindow::fitToPicture()
 QSize MirrorWindow::displaySize() const
 {
     auto side = [this](int logical) {
-        return qBound(240, qRound(logical * devicePixelRatioF()), 4096) & ~1;
+        return qBound(240, qRound(logical * m_scale), 4096) & ~1;
     };
     return QSize(side(width()), side(height()));
 }

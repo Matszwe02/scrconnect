@@ -319,7 +319,9 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
             if (app) {
                 val w = np.getInt("width", 0).coerceIn(0, 0xFFFF)
                 val h = np.getInt("height", 0).coerceIn(0, 0xFFFF)
-                add("new_display=" + if (w > 0 && h > 0) "${w}x$h" else "")
+                // Fixed for the whole session; without it a flex display has 160 dpi, whatever the computer's scale
+                val dpi = np.getInt("dpi", 0).coerceIn(0, 960)
+                add("new_display=" + (if (w > 0 && h > 0) "${w}x$h" else "") + if (dpi > 0) "/$dpi" else "")
                 add("vd_system_decorations=false")
                 add("flex_display=true")
                 add("vd_destroy_content=false")

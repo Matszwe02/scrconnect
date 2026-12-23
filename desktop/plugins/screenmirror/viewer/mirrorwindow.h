@@ -11,6 +11,7 @@
 #include <QLocalSocket>
 #include <QTemporaryFile>
 #include <QTimer>
+#include <QVariantMap>
 #include <QWidget>
 
 #include "../scrcpyprotocol.h"
@@ -24,10 +25,15 @@ struct MirrorOptions {
     QString deviceId;
     QString packageName;
     QString label;
-    QString attachSession;
     QString ghostToken;
+    QVariantMap opening = {}; // what the first session shows: a notification or an app handed off by the phone
     bool followPointer = false;
 };
+
+inline QVariantMap handoffOf(int taskId)
+{
+    return {{QStringLiteral("handoff"), true}, {QStringLiteral("handoffTaskId"), taskId}};
+}
 
 /** One window, one session. A single app runs on a virtual display that follows the window size. */
 class MirrorWindow : public QWidget
@@ -42,7 +48,7 @@ public:
 
 public Q_SLOTS:
     Q_SCRIPTABLE void returnToPhone();
-    Q_SCRIPTABLE void attach(const QString &sessionId, const QString &packageName, const QString &label);
+    Q_SCRIPTABLE void takeOver(const QString &packageName, const QString &label, int taskId);
     Q_SCRIPTABLE void dismiss();
 
 protected:
@@ -108,6 +114,7 @@ private:
     QImage m_image;
     QSize m_frameSize;
     QSize m_sentDisplaySize;
+    qreal m_scale = 1; // the session's: the phone cannot change a display's density later
     QString m_message;
     bool m_touching = false;
     bool m_screenOff = false;

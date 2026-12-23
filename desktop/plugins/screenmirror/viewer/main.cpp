@@ -178,9 +178,10 @@ int main(int argc, char **argv)
     parser.addOption({u"app"_s, i18n("Package name of the app to show, e.g. org.mozilla.firefox"), u"package"_s});
     parser.addOption({u"label"_s, i18n("App name for the window title"), u"text"_s});
     parser.addOption({u"screen"_s, i18n("Show the whole screen")});
-    parser.addOption({u"attach"_s, i18n("Show a session the daemon started"), u"id"_s});
+    parser.addOption({u"notification"_s, i18n("With --app: open this notification of the app"), u"id"_s});
     parser.addOption({u"handoff"_s, i18n("App hand-off: open the window under the pointer at this position and let it follow the pointer"), u"x,y"_s});
-    parser.addOption({u"ghost"_s, i18n("With --handoff: show a blank window right away; the app is attached to it over D-Bus"), u"token"_s});
+    parser.addOption({u"task"_s, i18n("With --app: move this running task of the app from the phone's screen"), u"id"_s});
+    parser.addOption({u"ghost"_s, i18n("With --handoff: show a blank window right away; it is told the app over D-Bus"), u"token"_s});
     parser.addOption({u"carry"_s, i18n("Drag the files given as arguments, under the pointer")});
     parser.addOption({u"carry-text"_s, i18n("Drag the text in this file, under the pointer; the file is deleted"), u"file"_s});
     parser.process(app);
@@ -189,7 +190,12 @@ int main(int argc, char **argv)
         return carryDrag(parser.positionalArguments(), parser.value(u"carry-text"_s));
     }
 
-    MirrorOptions options{parser.value(u"device"_s), parser.value(u"app"_s), parser.value(u"label"_s), parser.value(u"attach"_s), parser.value(u"ghost"_s)};
+    MirrorOptions options{parser.value(u"device"_s), parser.value(u"app"_s), parser.value(u"label"_s), parser.value(u"ghost"_s)};
+    if (parser.isSet(u"notification"_s)) {
+        options.opening = {{u"notificationId"_s, parser.value(u"notification"_s)}};
+    } else if (parser.isSet(u"task"_s)) {
+        options.opening = handoffOf(parser.value(u"task"_s).toInt());
+    }
     if (options.deviceId.isEmpty()) {
         QDBusPendingReply<QStringList> devices = DaemonDbusInterface().devices(true, true);
         devices.waitForFinished();

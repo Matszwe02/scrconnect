@@ -189,14 +189,11 @@ QString ScreenMirrorPlugin::startSession(const QString &mode, const QString &pac
     m_sessions.insert(id, {relay});
 
     NetworkPacket np(u"kdeconnect.mirror.request"_s, {{u"sessionId"_s, id}, {u"mode"_s, mode}, {u"package"_s, packageName}});
-    for (const QString &key : {u"width"_s, u"height"_s}) {
+    for (const QString &key : {u"width"_s, u"height"_s, u"dpi"_s}) {
         np.set(key, qMax(0, options.value(key).toInt()));
     }
     np.set(u"audio"_s, config()->getBool(u"audio"_s, true));
-    if (const QString codec = options.value(u"codec"_s).toString(); !codec.isEmpty()) {
-        config()->set(u"codec"_s, codec);
-    }
-    np.set(u"codec"_s, config()->getString(u"codec"_s, u"h264"_s));
+    np.set(u"codec"_s, options.value(u"codec"_s, u"h264"_s).toString());
     for (const QString &key : {u"notificationId"_s, u"handoff"_s, u"handoffTaskId"_s}) {
         if (options.contains(key)) {
             np.set(key, options.value(key));
@@ -205,6 +202,9 @@ QString ScreenMirrorPlugin::startSession(const QString &mode, const QString &pac
     if (!sendPacket(np)) {
         destroySession(id, false);
         return {};
+    }
+    if (options.contains(u"notificationId"_s)) {
+        m_notificationWindows.insert(packageName, id);
     }
     return id;
 }
@@ -215,12 +215,7 @@ void ScreenMirrorPlugin::openNotification(const QString &notificationId, const Q
         send(u"kdeconnect.mirror.open"_s, {{u"sessionId"_s, open}, {u"notificationId"_s, notificationId}, {u"package"_s, packageName}});
         return;
     }
-    const QString id = startSession(u"app"_s, packageName, {{u"notificationId"_s, notificationId}});
-    if (!id.isEmpty() && launchViewer({u"--attach"_s, id, u"--app"_s, packageName})) {
-        m_notificationWindows.insert(packageName, id);
-    } else {
-        destroySession(id, true);
-    }
+    launchViewer({u"--app"_s, packageName, u"--notification"_s, notificationId});
 }
 
 void ScreenMirrorPlugin::prepareHandoffWindow(int x, int y)
@@ -258,11 +253,10 @@ void ScreenMirrorPlugin::callGhost(const QString &token, const QString &method, 
 
 void ScreenMirrorPlugin::openHandoffWindow(const QString &packageName, const QString &label, int taskId, int x, int y)
 {
-    const QString id = startSession(u"app"_s, packageName, {{u"handoff"_s, true}, {u"handoffTaskId"_s, taskId}});
     if (const QString token = std::exchange(m_ghostToken, {}); !token.isEmpty()) {
-        callGhost(token, id.isEmpty() ? u"dismiss"_s : u"attach"_s, id.isEmpty() ? QVariantList() : QVariantList{id, packageName, label});
-    } else if (!id.isEmpty() && !launchViewer({u"--attach"_s, id, u"--app"_s, packageName, u"--label"_s, label, u"--handoff"_s, u"%1,%2"_s.arg(x).arg(y)})) {
-        destroySession(id, true);
+        callGhost(token, u"takeOver"_s, {packageName, label, taskId});
+    } else {
+        launchViewer({u"--app"_s, packageName, u"--label"_s, label, u"--handoff"_s, u"%1,%2"_s.arg(x).arg(y), u"--task"_s, QString::number(taskId)});
     }
 }
 

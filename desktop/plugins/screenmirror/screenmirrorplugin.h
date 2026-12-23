@@ -28,7 +28,8 @@ public:
     void receivePacket(const NetworkPacket &np) override;
     QString dbusPath() const override;
 
-    // Returns the session id (empty on failure); the viewer reads it from the local socket "kdeconnect-mirror-<id>"
+    // Returns the session id (empty on failure); the viewer reads it from the local socket "kdeconnect-mirror-<id>".
+    // Only the viewer calls this: it knows the size and scale of its window
     Q_SCRIPTABLE QString startSession(const QString &mode, const QString &packageName, const QVariantMap &options);
     Q_SCRIPTABLE void stopSession(const QString &sessionId)
     {

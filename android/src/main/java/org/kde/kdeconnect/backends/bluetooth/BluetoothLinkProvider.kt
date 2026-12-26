@@ -8,6 +8,7 @@ package org.kde.kdeconnect.backends.bluetooth
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
@@ -74,7 +75,12 @@ class BluetoothLinkProvider(private val context: Context) : BaseLinkProvider() {
         }
     }
 
+    @Synchronized
     override fun onStart() {
+        if (clientRunnable != null || serverRunnable != null) {
+            return // Already started
+        }
+
         val preferences = PreferenceManager.getDefaultSharedPreferences(context)
         if (!preferences.getBoolean(SettingsFragment.KEY_BLUETOOTH_ENABLED, false)) {
             return
@@ -93,19 +99,23 @@ class BluetoothLinkProvider(private val context: Context) : BaseLinkProvider() {
         ThreadHelper.runOnNewThread(serverRunnable!!)
     }
 
+    @Synchronized
     override fun onNetworkChange(network: Network?) {
         Log.i("BluetoothLinkProvider", "onNetworkChange called")
         onStop()
         onStart()
     }
 
+    @Synchronized
     override fun onStop() {
-        if (bluetoothAdapter == null || clientRunnable == null || serverRunnable == null) {
+        if (clientRunnable == null && serverRunnable == null) {
             return
         }
         Log.i("BluetoothLinkProvider", "onStop called")
-        clientRunnable!!.stopProcessing()
-        serverRunnable!!.stopProcessing()
+        clientRunnable?.stopProcessing()
+        serverRunnable?.stopProcessing()
+        clientRunnable = null
+        serverRunnable = null
     }
 
     override val name: String = "BluetoothLinkProvider"
@@ -140,15 +150,19 @@ class BluetoothLinkProvider(private val context: Context) : BaseLinkProvider() {
     }
 
     private inner class ServerRunnable : Runnable {
+        @Volatile
         private var continueProcessing = true
         private var serverSocket: BluetoothServerSocket? = null
+
+        // Synchronized with the socket being stored in run()
+        @Synchronized
         fun stopProcessing() {
             continueProcessing = false
             serverSocket?.closeSafe()
         }
 
         override fun run() {
-            serverSocket = try {
+            val socket = try {
                 bluetoothAdapter!!.listenUsingRfcommWithServiceRecord("KDE Connect", SERVICE_UUID)
             } catch (e: IOException) {
                 Log.e("KDEConnect", "Exception", e)
@@ -162,13 +176,26 @@ class BluetoothLinkProvider(private val context: Context) : BaseLinkProvider() {
 
                 return
             }
+            synchronized(this) {
+                if (!continueProcessing) {
+                    socket.closeSafe()
+                    return
+                }
+                serverSocket = socket
+            }
             try {
                 while (continueProcessing) {
-                    val socket = serverSocket!!.accept()
-                    connect(socket)
+                    val clientSocket = socket.accept()
+                    try {
+                        connect(clientSocket)
+                    } catch (e: Exception) {
+                        // connect() already logged and cleaned up, keep accepting other peers.
+                    }
                 }
             } catch (e: Exception) {
                 Log.d("BTLinkProvider/Server", "Bluetooth Server error", e)
+            } finally {
+                socket.closeSafe()
             }
         }
 
@@ -307,6 +334,10 @@ class BluetoothLinkProvider(private val context: Context) : BaseLinkProvider() {
                 if (sockets.containsKey(device)) {
                     continue
                 }
+                if (!canRunKdeConnect(device)) {
+                    Log.i("ClientRunnable", "Skipping device that can't run KDE Connect: $device")
+                    continue
+                }
                 Log.i("ClientRunnable", "Calling fetchUuidsWithSdp for device: $device")
                 device.fetchUuidsWithSdp()
                 val deviceUuids = device.uuids
@@ -315,6 +346,28 @@ class BluetoothLinkProvider(private val context: Context) : BaseLinkProvider() {
                         Log.i("ClientRunnable", "device $device uuid: $thisUuid")
                     }
                 }
+            }
+        }
+
+        /**
+         * SDP has to page the remote device, so every bonded device that is out of range
+         * keeps the radio busy until the page timeout (~5 s). Skip devices that can't run
+         * KDE Connect: LE-only devices (no RFCOMM) and car kits, headsets, speakers, mice,
+         * watches, etc.
+         */
+        @SuppressLint("MissingPermission")
+        private fun canRunKdeConnect(device: BluetoothDevice): Boolean {
+            if (device.type == BluetoothDevice.DEVICE_TYPE_LE) {
+                return false
+            }
+            return when (device.bluetoothClass?.majorDeviceClass) {
+                BluetoothClass.Device.Major.AUDIO_VIDEO,
+                BluetoothClass.Device.Major.PERIPHERAL,
+                BluetoothClass.Device.Major.IMAGING,
+                BluetoothClass.Device.Major.WEARABLE,
+                BluetoothClass.Device.Major.TOY,
+                BluetoothClass.Device.Major.HEALTH -> false
+                else -> true
             }
         }
 

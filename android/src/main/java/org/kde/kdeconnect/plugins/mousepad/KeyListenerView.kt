@@ -44,6 +44,12 @@ class KeyListenerView(
             ?.sendText(chars.toString())
     }
 
+    fun sendSpecialKey(keyCode: Int) {
+        val np = NetworkPacket(MousePadPlugin.PACKET_TYPE_MOUSEPAD_REQUEST)
+        np["specialKey"] = SpecialKeysMap.get(keyCode)
+        sendKeyPressPacket(np)
+    }
+
     private fun sendKeyPressPacket(np: NetworkPacket) {
         KdeConnect.getInstance().getDevicePlugin<MousePadPlugin>(deviceId)
             ?.sendPacket(np)
@@ -56,7 +62,8 @@ class KeyListenerView(
             keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
             keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
             keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
-            keyCode == KeyEvent.KEYCODE_ENTER
+            keyCode == KeyEvent.KEYCODE_ENTER ||
+            keyCode == KeyEvent.KEYCODE_TAB
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
@@ -78,36 +85,43 @@ class KeyListenerView(
 
         var modifier = false
         if (event.isAltPressed) {
-            np.set("alt", true)
+            np["alt"] = true
             modifier = true
         }
 
         if (event.isCtrlPressed) {
-            np.set("ctrl", true)
+            np["ctrl"] = true
             modifier = true
         }
 
-        if (event.isShiftPressed) {
-            np.set("shift", true)
-        }
-
         if (event.isMetaPressed) {
-            np.set("super", true)
+            np["super"] = true
             modifier = true
         }
 
         val specialKey = SpecialKeysMap.get(keyCode, -1)
 
+        // For printable characters the shift state is already applied by getUnicodeChar(),
+        // so only send it along with special keys or other modifiers. Otherwise the desktop
+        // holds Shift while typing the already-shifted character, producing the wrong
+        // symbol on layouts where it sits on a different level (eg: '&' -> '1' on AZERTY)
+        if (event.isShiftPressed && (specialKey != -1 || modifier)) {
+            np["shift"] = true
+        }
+
         if (specialKey != -1) {
-            np.set("specialKey", specialKey)
+            np["specialKey"] = specialKey
         } else if (event.displayLabel.code != 0 && modifier) {
             // Alt will change the utf symbol to non-ascii characters, we want the plain original letter
             // Since getDisplayLabel will always have a value, we have to check for special keys before
             val keyCharacter = event.displayLabel
-            np.set("key", keyCharacter.toString().lowercase())
-        } else {
+            np["key"] = keyCharacter.toString().lowercase()
+        } else if (event.unicodeChar != 0) {
             // A normal key, but still not handled by the KeyInputConnection (happens with numbers)
-            np.set("key", event.unicodeChar.toChar().toString())
+            np["key"] = event.unicodeChar.toChar().toString()
+        } else {
+            // No character to send (eg: a modifier key on its own)
+            return true
         }
 
         sendKeyPressPacket(np)

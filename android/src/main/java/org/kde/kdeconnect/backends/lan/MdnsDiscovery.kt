@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.core.content.getSystemService
 import org.kde.kdeconnect.helpers.DeviceHelper
 import org.kde.kdeconnect.helpers.DeviceHelper.deviceType
 import org.kde.kdeconnect.helpers.DeviceHelper.getDeviceId
@@ -41,9 +42,9 @@ class MdnsDiscovery {
     constructor(context: Context, lanLinkProvider: LanLinkProvider) {
         this.context = context
         this.lanLinkProvider = lanLinkProvider
-        this.mNsdManager = context.getSystemService(Context.NSD_SERVICE) as NsdManager
+        this.mNsdManager = context.getSystemService<NsdManager>()!!
         this.mNsdResolveQueue = NsdResolveQueue(this.mNsdManager)
-        val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val wifiManager = context.getSystemService<WifiManager>()!!
         multicastLock = wifiManager.createMulticastLock("kdeConnectMdnsMulticastLock")
     }
 
@@ -74,6 +75,9 @@ class MdnsDiscovery {
             handler.postDelayed(stopDiscoveryRunnable, DISCOVERY_TIMEOUT_MILLIS)
             try {
                 mNsdManager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Couldn't start MDNS discovery: ${e.message}")
+                clearDiscovery(listener)
             } catch (e: RuntimeException) {
                 clearDiscovery(listener)
                 throw e
@@ -124,8 +128,13 @@ class MdnsDiscovery {
                 Log.w(TAG, "Couldn't start announcing via MDNS: ${e.message}")
                 return
             }
-            registrationListener = createRegistrationListener()
-            mNsdManager.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, registrationListener)
+            val listener = createRegistrationListener()
+            try {
+                mNsdManager.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, listener)
+                registrationListener = listener
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Couldn't start announcing via MDNS: ${e.message}")
+            }
         }
     }
 

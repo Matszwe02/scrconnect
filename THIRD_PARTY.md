@@ -3,7 +3,7 @@
 | Component | License | Source |
 |---|---|---|
 | KDE Connect desktop, modified (`desktop/`) | GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL, some files differ (SPDX headers) | [kdeconnect-kde](https://invent.kde.org/network/kdeconnect-kde) at `69ecd8e5c` |
-| KDE Connect Android, modified (`android/`) | Same | [kdeconnect-android](https://invent.kde.org/network/kdeconnect-android) at `eb65f4c05` |
+| KDE Connect Android, modified (`android/`) | Same | [kdeconnect-android](https://invent.kde.org/network/kdeconnect-android) at `v1.37.8` |
 | scrcpy server 5.0.1, unmodified (`scrcpy/`) | [Apache-2.0](scrcpy/LICENSE), © 2018 Genymobile, © 2018-2026 Romain Vimont | [scrcpy](https://github.com/Genymobile/scrcpy) at `v5.0.1` |
 | libadb-android 3.0.0 (APK) | GPL-3.0-or-later OR Apache-2.0 | [libadb-android](https://github.com/MuntashirAkon/libadb-android) |
 | spake2-java 2.0.0 (APK) | LGPL-3.0 | [spake2-java](https://github.com/MuntashirAkon/spake2-java) |

@@ -19,8 +19,9 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
+import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import org.kde.kdeconnect.DeviceType
 import org.kde.kdeconnect.NetworkPacket
@@ -31,7 +32,6 @@ import org.kde.kdeconnect.plugins.Plugin
 import org.kde.kdeconnect.plugins.PluginFactory.LoadablePlugin
 import org.kde.kdeconnect.ui.PluginSettingsFragment
 import org.kde.kdeconnect_tp.R
-import java.io.IOException
 
 @LoadablePlugin
 class FindMyPhonePlugin : Plugin() {
@@ -56,30 +56,50 @@ class FindMyPhonePlugin : Plugin() {
         get() = context.getString(R.string.findmyphone_description)
 
     override fun onCreate() {
-        notificationManager = ContextCompat.getSystemService(context, NotificationManager::class.java)!!
-        audioManager = ContextCompat.getSystemService(context, AudioManager::class.java)!!
-        powerManager = ContextCompat.getSystemService(context, PowerManager::class.java)!!
+        notificationManager = context.getSystemService<NotificationManager>()!!
+        audioManager = context.getSystemService<AudioManager>()!!
+        powerManager = context.getSystemService<PowerManager>()!!
         flashlightManager = FlashlightManager(context)
+    }
 
+    private fun createMediaPlayer(): MediaPlayer? {
         val ringtoneString = preferences.getString(context.getString(R.string.findmyphone_preference_key_ringtone), "")
-        val ringtone: Uri = if (ringtoneString.isNullOrEmpty()) {
-            Settings.System.DEFAULT_RINGTONE_URI
-        } else {
-            ringtoneString.toUri()
-        }
 
-        mediaPlayer = MediaPlayer()
-        mediaPlayer?.apply {
-            setDataSource(context, ringtone)
-            val audioAttributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN)
-                .build()
-            @Suppress("DEPRECATION")
-            setWakeMode(context, PowerManager.SCREEN_DIM_WAKE_LOCK)
-            setAudioAttributes(audioAttributes)
-            isLooping = true
-            prepare()
+        // The chosen sound may not be playable (e.g. it was deleted, or the system default
+        // ringtone is set to "None"), so fall back to other system sounds.
+        val ringtoneCandidates = listOfNotNull(
+            ringtoneString?.takeIf { it.isNotEmpty() }?.toUri(),
+            Settings.System.DEFAULT_RINGTONE_URI,
+            Settings.System.DEFAULT_ALARM_ALERT_URI,
+            Settings.System.DEFAULT_NOTIFICATION_URI,
+        ).distinct()
+
+        val player = ringtoneCandidates.firstNotNullOfOrNull { createMediaPlayer(it) }
+        if (player == null) {
+            Log.e(TAG, "No playable ringtone found, FindMyPhone will not play a sound")
+        }
+        return player
+    }
+
+    private fun createMediaPlayer(ringtone: Uri): MediaPlayer? {
+        val player = MediaPlayer()
+        return try {
+            player.apply {
+                setDataSource(context, ringtone)
+                val audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN)
+                    .build()
+                @Suppress("DEPRECATION")
+                setWakeMode(context, PowerManager.SCREEN_DIM_WAKE_LOCK)
+                setAudioAttributes(audioAttributes)
+                isLooping = true
+                prepare()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not use ringtone $ringtone", e)
+            player.release()
+            null
         }
     }
 
@@ -147,6 +167,7 @@ class FindMyPhonePlugin : Plugin() {
             .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
             .setFullScreenIntent(pendingIntent, true)
+            .setDeleteIntent(pendingIntent)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentTitle(context.getString(R.string.findmyphone_found))
@@ -155,8 +176,15 @@ class FindMyPhonePlugin : Plugin() {
         notificationManager.notify(notificationId, notification.build())
     }
 
+    private fun getOrCreateMediaPlayer(): MediaPlayer? {
+        if (mediaPlayer == null) {
+            mediaPlayer = createMediaPlayer()
+        }
+        return mediaPlayer
+    }
+
     fun startPlaying() {
-        val player = mediaPlayer ?: return
+        val player = getOrCreateMediaPlayer() ?: return
         if (!player.isPlaying) {
             previousVolume = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
             audioManager.setStreamVolume(AudioManager.STREAM_ALARM, audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
@@ -179,11 +207,17 @@ class FindMyPhonePlugin : Plugin() {
             audioManager.setStreamVolume(AudioManager.STREAM_ALARM, previousVolume, 0)
         }
         mediaPlayer?.let { player ->
-            player.stop()
             try {
+                player.stop()
+                // Prepare again so the player can be started the next time
                 player.prepare()
-            } catch (e: IOException) {
-                e.printStackTrace()
+            } catch (e: Exception) {
+                // IllegalStateException if the player is in the Error state (eg: after a playback
+                // error), IOException if the ringtone is no longer readable. Discard the player,
+                // startPlaying() will create a new one when needed.
+                Log.w(TAG, "Could not re-prepare the MediaPlayer, discarding it", e)
+                player.release()
+                mediaPlayer = null
             }
         }
     }
@@ -217,5 +251,6 @@ class FindMyPhonePlugin : Plugin() {
 
     companion object {
         const val PACKET_TYPE_FINDMYPHONE_REQUEST: String = "kdeconnect.findmyphone.request"
+        private const val TAG = "FindMyPhonePlugin"
     }
 }

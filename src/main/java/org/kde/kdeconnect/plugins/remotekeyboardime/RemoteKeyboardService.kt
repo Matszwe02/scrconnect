@@ -21,6 +21,8 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
+import androidx.core.content.getSystemService
+import org.kde.kdeconnect.extensions.setupBottomPadding
 import org.kde.kdeconnect.ui.MainActivity
 import org.kde.kdeconnect.ui.PluginSettingsActivity
 import org.kde.kdeconnect_tp.R
@@ -32,7 +34,6 @@ open class RemoteKeyboardService :
     /**
      * Whether this InputMethod is currently visible.
      */
-    @VisibleForTesting
     var visible: Boolean = false
 
     private var inputView: KeyboardView? = null
@@ -74,6 +75,8 @@ open class RemoteKeyboardService :
             keyboard = Keyboard(this@RemoteKeyboardService, R.xml.remotekeyboardplugin_keyboard)
             isPreviewEnabled = false
             setOnKeyboardActionListener(this@RemoteKeyboardService)
+            // targetSdk 35+ draws the IME edge-to-edge, so keep the keys above the navigation bar
+            setupBottomPadding()
         }
         inputView = view
         updateInputView()
@@ -129,7 +132,7 @@ open class RemoteKeyboardService :
                     } else { // != 1 instance of plugin -> show main activity view
                         val intent = Intent(this, MainActivity::class.java).apply {
                             putExtra(MainActivity.FLAG_FORCE_OVERVIEW, true)
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                         }
                         startActivity(intent)
                         if (instances.isEmpty()) {
@@ -143,7 +146,7 @@ open class RemoteKeyboardService :
                 }
             }
             2 -> { // "keyboard"
-                val imm = ContextCompat.getSystemService(this, InputMethodManager::class.java)
+                val imm = getSystemService<InputMethodManager>()
                 imm?.showInputMethodPicker()
             }
             3 -> { // "connected"?

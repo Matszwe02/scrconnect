@@ -49,14 +49,17 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentMap
 import java.util.concurrent.CopyOnWriteArrayList
 
-class Device : PacketReceiver {
+class Device private constructor(
+    val context: Context,
+    deviceInfo: DeviceInfo,
+    initialPairState: PairingHandler.PairState,
+    supportedPlugins: Set<String>,
+) : PacketReceiver {
 
     data class NetworkPacketWithCallback(val np : NetworkPacket, val callback: SendPacketStatusCallback)
 
-    val context: Context
-
     @VisibleForTesting
-    val deviceInfo: DeviceInfo
+    val deviceInfo: DeviceInfo = deviceInfo
 
     /**
      * The notification ID for the pairing notification.
@@ -66,7 +69,7 @@ class Device : PacketReceiver {
     private var notificationId = 0
 
     @VisibleForTesting
-    var pairingHandler: PairingHandler
+    var pairingHandler: PairingHandler = PairingHandler(this, createDefaultPairingCallback(), initialPairState)
 
     private val links = CopyOnWriteArrayList<BaseLink>()
 
@@ -79,9 +82,15 @@ class Device : PacketReceiver {
     val isReachableFlow: StateFlow<Boolean> = _isReachableFlow.asStateFlow()
 
     /**
+     * Same as [name], but observable, so the UI can follow renames of the remote device.
+     */
+    val nameFlow: StateFlow<String>
+        field = MutableStateFlow(deviceInfo.name)
+
+    /**
      * Plugins that have matching capabilities.
      */
-    var supportedPlugins: Set<String>
+    var supportedPlugins: Set<String> = supportedPlugins
         private set
 
     /**
@@ -116,11 +125,12 @@ class Device : PacketReceiver {
      * Constructor for remembered, already-trusted devices.
      * Given the deviceId, it will load the other properties from SharedPreferences.
      */
-    internal constructor(context: Context, deviceId: String) {
-        this.context = context
-        this.deviceInfo = DeviceInfo.loadFromSettings(context, deviceId)
-        this.pairingHandler = PairingHandler(this, createDefaultPairingCallback(), PairingHandler.PairState.Paired)
-        this.supportedPlugins = PluginFactory.availablePlugins // Assume all are supported until we receive capabilities
+    internal constructor(context: Context, deviceId: String) : this(
+        context,
+        DeviceInfo.loadFromSettings(context, deviceId),
+        PairingHandler.PairState.Paired,
+        PluginFactory.availablePlugins, // Assume all are supported until we receive capabilities
+    ) {
         Log.i("Device", "Loading trusted device: ${deviceInfo.name}")
     }
 
@@ -129,11 +139,12 @@ class Device : PacketReceiver {
      * Gets the DeviceInfo by calling link.getDeviceInfo() on the link passed.
      * This constructor also calls addLink() with the link you pass to it, since it's not legal to have an unpaired Device with 0 links.
      */
-    internal constructor(context: Context, link: BaseLink) {
-        this.context = context
-        this.deviceInfo = link.deviceInfo
-        this.pairingHandler = PairingHandler(this, createDefaultPairingCallback(), PairingHandler.PairState.NotPaired)
-        this.supportedPlugins = PluginFactory.availablePlugins // Assume all are supported until we receive capabilities
+    internal constructor(context: Context, link: BaseLink) : this(
+        context,
+        link.deviceInfo,
+        PairingHandler.PairState.NotPaired,
+        PluginFactory.pluginsForCapabilities(link.deviceInfo.incomingCapabilities.orEmpty(), link.deviceInfo.outgoingCapabilities.orEmpty()),
+    ) {
         Log.i("Device", "Creating untrusted device: ${deviceInfo.name}")
         addLink(link)
     }
@@ -263,6 +274,7 @@ class Device : PacketReceiver {
         val intent = Intent(context, MainActivity::class.java).apply {
             // PendingIntent matching ignores extras, so scope each action to this device.
             action = "org.kde.kdeconnect.PAIRING_PENDING.$deviceId"
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(MainActivity.EXTRA_DEVICE_ID, deviceId)
             putExtra(MainActivity.PAIR_REQUEST_STATUS, MainActivity.PAIRING_PENDING)
         }
@@ -276,11 +288,13 @@ class Device : PacketReceiver {
 
         val acceptIntent = Intent(context, MainActivity::class.java).apply {
             action = "org.kde.kdeconnect.PAIRING_ACCEPTED.$deviceId"
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(MainActivity.EXTRA_DEVICE_ID, deviceId)
             putExtra(MainActivity.PAIR_REQUEST_STATUS, MainActivity.PAIRING_ACCEPTED)
         }
         val rejectIntent = Intent(context, MainActivity::class.java).apply {
             action = "org.kde.kdeconnect.PAIRING_REJECTED.$deviceId"
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(MainActivity.EXTRA_DEVICE_ID, deviceId)
             putExtra(MainActivity.PAIR_REQUEST_STATUS, MainActivity.PAIRING_REJECTED)
         }
@@ -407,6 +421,7 @@ class Device : PacketReceiver {
             deviceInfo.name = newDeviceInfo.name
             deviceInfo.type = newDeviceInfo.type
             deviceInfo.protocolVersion = newDeviceInfo.protocolVersion
+            nameFlow.value = newDeviceInfo.name
             if (isPaired) {
                 deviceInfo.saveInSettings(context)
             }

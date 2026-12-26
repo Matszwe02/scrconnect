@@ -279,13 +279,13 @@
   <string name="device_rename_confirm">Renommer</string>
   <string name="refresh">Mettre à jour</string>
   <string name="unreachable_description">Ce périphérique associé n\'est pas accessible. Assurez-vous qu\'il est bien connecté au même réseau.</string>
+  <string name="unreachable_unpaired_description">Le périphérique est inaccessible et non associé.</string>
   <string name="no_wifi">Vous n\'êtes connecté à aucun réseau Wi-Fi, il est possible que vous ne puissiez afficher aucun appareil. Cliquez ici pour activer le Wi-Fi.</string>
   <string name="on_non_trusted_message">Le réseau n\'est pas un réseau de confiance : découverte automatique désactivée.</string>
   <string name="no_file_browser">Aucun navigateur de fichiers installé.</string>
   <string name="pref_plugin_telepathy">Envoyer un SMS</string>
   <string name="pref_plugin_telepathy_desc">Envoyer des SMS depuis votre bureau</string>
   <string name="pref_plugin_telepathy_mms">Envoyer un « MMS »</string>
-  <string name="pref_plugin_telepathy_mms_desc">Pour pouvoir envoyer des « MMS » à partir de « KDEConnect », vous avez besoin de définir « KDEConnect » comme votre application par défaut pour les « SMS ».</string>
   <string name="findmyphone_title">Trouver mon téléphone</string>
   <string name="findmyphone_title_tablet">Trouver ma tablette</string>
   <string name="findmyphone_title_tv">Trouver ma télévision</string>
@@ -309,10 +309,11 @@
   <string name="telephony_pref_blocked_title">Numéros bloqués</string>
   <string name="telephony_pref_blocked_dialog_desc">Ne pas afficher les appels provenant de ces numéros. Veuillez renseigner un numéro par ligne</string>
   <string name="mpris_coverart_description">Illustration du média actuel</string>
-  <string name="settings_icon_description">Icône des paramètres</string>
   <string name="presenter_fullscreen">Plein écran</string>
   <string name="presenter_exit">Quitter la présentation</string>
   <string name="presenter_change_zoom">Modifier le zoom</string>
+  <string name="presenter_show_timer">Afficher le chronomètre</string>
+  <string name="presenter_reset_timer">Réinitialiser le chronomètre</string>
   <string name="presenter_zoom">Zoom</string>
   <string name="presenter_zoom_in">Zoom avant</string>
   <string name="presenter_zoom_out">Zoom arrière</string>
@@ -333,6 +334,7 @@
   <string name="notification_channel_high_priority">Haute priorité</string>
   <string name="mpris_stop">Arrêter le lecteur actuel</string>
   <string name="copy_url_to_clipboard">Copier l\'URL dans le presse-papiers</string>
+  <string name="add_to_home_screen">Ajouter à l\'écran d\'accueil</string>
   <string name="clipboard_toast">Copié dans le presse-papier</string>
   <string name="runcommand_notreachable">Le périphérique est inaccessible</string>
   <string name="runcommand_notpaired">Le périphérique n\'est pas associé</string>
@@ -378,7 +380,6 @@
   <string name="location_permission_needed_title">Permissions requises</string>
   <string name="bluetooth_permission_needed_desc">KDEConnect a besoin d\'autorisations pour se connecter aux périphériques proches afin que les périphériques couplés à l\'aide de Bluetooth soient disponibles dans KDEConnect.</string>
   <string name="location_permission_needed_desc">KDEConnect a besoin de la permission d\'accéder à la localisation en arrière-plan pour connaître le réseau Wifi sur lequel vous êtes connecté, même si l\'application est en arrière-plan. En effet, le nom des réseaux Wifi autour de vous pourrait être utilisé pour trouver votre emplacement, même si ce n\'est pas ce que KDEConnect fait.</string>
-  <string name="clipboard_android_x_incompat">Android 10 a supprimé l\'accès des applications au presse-papier. Ce module externe sera désactivé.</string>
   <string name="mpris_open_url">Continuer la lecture ici</string>
   <string name="cant_open_url">Impossible d\'ouvrir l\'URL pour continuer la lecture</string>
   <string name="bigscreen_home">Accueil</string>
@@ -397,7 +398,6 @@
   <string name="message_reply_label">RÉPONDRE</string>
   <string name="mark_as_read_label">MARQUER COMME LU</string>
   <string name="user_display_name">Vous</string>
-  <string name="set_default_sms_app_title">Envoyer un « MMS »</string>
   <string name="set_group_message_as_mms_title">Envoyer un ensemble de « SMS »</string>
   <string name="set_long_text_as_mms_title">Envoyer un long message comme un « MMS »</string>
   <string name="convert_to_mms_after_title">Convertir en « MMS »</string>
@@ -413,11 +413,13 @@
     <item>Défini par l\'économiseur de batterie</item>
     <item>Clair</item>
     <item>Sombre</item>
+    <item>Black</item>
   </string-array>
   <string-array name="theme_list_v28">
     <item>Valeur par défaut du système</item>
     <item>Clair</item>
     <item>Sombre</item>
+    <item>Black</item>
   </string-array>
   <string name="report_bug">Signaler un bogue</string>
   <string name="donate">Faire un don</string>
@@ -428,15 +430,11 @@
   <string name="authors">Auteurs</string>
   <string name="thanks_to">Remerciements à</string>
   <string name="easter_egg">Œuf de Pâques</string>
-  <string name="email_contributor">Envoyer un courriel au contributeur\n%s</string>
-  <string name="visit_contributors_homepage">Visiter la page d\'accueil du contributeur\n%s</string>
   <string name="version">Version %s</string>
   <string name="about_kde">À propos de KDE</string>
   <string name="kde_be_free">KDE - Soyez libre !</string>
   <string name="kde">KDE</string>
   <string name="konqi">Konqi</string>
-  <string name="rise_up">Debout !</string>
-  <string name="rise_down">Se lever</string>
   <string name="click_here_to_type">Tapotez ici pour effectuer une saisie</string>
   <string name="clear_compose">Effacer</string>
   <string name="send_compose">Envoyer</string>
@@ -463,7 +461,6 @@
   <string name="send_clipboard">Envoyer le presse-papier</string>
   <string name="tap_to_execute">Tapotez pour lancer</string>
   <string name="plugin_stats">Statistiques des modules externes</string>
-  <string name="enable_udp_broadcast">Activer la découverte de périphériques « UDP »</string>
   <string name="enable_bluetooth">Activer l\'interface Bluetooth (Bêta)</string>
   <string name="receive_notifications_permission_explanation">Les notifications doivent être autorisées pour en recevoir d\'autres périphériques</string>
   <string name="findmyphone_notifications_explanation">Les permissions pour les notifications sont nécessaires pour que le téléphone puisse sonner lorsque l\'application s\'exécute en tâche de fond</string>

@@ -295,13 +295,13 @@
   <string name="device_rename_confirm">Перейменувати</string>
   <string name="refresh">Оновити</string>
   <string name="unreachable_description">Цей пов’язаний пристрій недоступний. Переконайтеся, що його з’єднано з вашою мережею.</string>
+  <string name="unreachable_unpaired_description">Немає доступу до пристрою і його не пов\'язано</string>
   <string name="no_wifi">Ваш комп\'ютер не з\'єднано із мережею Wi-Fi, отже перегляд пристроїв у мережі неможливий. Натисніть тут, щоб увімкнути Wi-Fi.</string>
   <string name="on_non_trusted_message">Не є надійною мережею: автовиявлення вимкнено.</string>
   <string name="no_file_browser">Програм для навігації файловою системою не встановлено.</string>
   <string name="pref_plugin_telepathy">Надіслати SMS</string>
   <string name="pref_plugin_telepathy_desc">Надсилати текстові повідомлення з вашої робочої станції</string>
   <string name="pref_plugin_telepathy_mms">Надіслати MMS</string>
-  <string name="pref_plugin_telepathy_mms_desc">Щоб мати змогу надсилати MMS з KDE Connect, вам слід встановити цю програму як типову програму для роботи з SMS.</string>
   <string name="findmyphone_title">Знайти телефон</string>
   <string name="findmyphone_title_tablet">Знайти планшет</string>
   <string name="findmyphone_title_tv">Знайти мій телевізор</string>
@@ -325,10 +325,11 @@
   <string name="telephony_pref_blocked_title">Заблоковані номери</string>
   <string name="telephony_pref_blocked_dialog_desc">Не показувати виклики з цих номерів. Будь ласка, вказуйте кожен із номерів у окремому рядку.</string>
   <string name="mpris_coverart_description">Зображення обкладинки відтворюваних даних</string>
-  <string name="settings_icon_description">Піктограма параметрів</string>
   <string name="presenter_fullscreen">На увесь екран</string>
   <string name="presenter_exit">Вийти з презентації</string>
   <string name="presenter_change_zoom">Змінити масштаб</string>
+  <string name="presenter_show_timer">Показати таймер</string>
+  <string name="presenter_reset_timer">Скинути таймер</string>
   <string name="presenter_zoom">Масштаб</string>
   <string name="presenter_zoom_in">Збільшити</string>
   <string name="presenter_zoom_out">Зменшити</string>
@@ -349,6 +350,7 @@
   <string name="notification_channel_high_priority">Високий пріоритет</string>
   <string name="mpris_stop">Зупинити відтворення у поточному програвачі</string>
   <string name="copy_url_to_clipboard">Скопіювати адресу до буфера</string>
+  <string name="add_to_home_screen">Додати на домашню сторінку</string>
   <string name="clipboard_toast">Скопійовано до буфера</string>
   <string name="runcommand_notreachable">Немає доступу до пристрою</string>
   <string name="runcommand_notpaired">Пристрій не пов’язано</string>
@@ -394,7 +396,6 @@
   <string name="location_permission_needed_title">Потрібні права доступу</string>
   <string name="bluetooth_permission_needed_desc">KDE Connect потрібні права доступу до з\'єднання із сусідніми пристроями, щоб зробити пов\'язування пристроїв за допомогою Bluetooth доступним у KDE Connect.</string>
   <string name="location_permission_needed_desc">KDE Connect потрібні права на визначення місця перебування у фоновому режимі для роботи з мережею WiFi, з якою встановлено з\'єднання, навіть якщо програма працює у фоновому режимі. Причина полягає у тому, що назви сусідніх мереж WiFi може бути використано для визначення місця перебування, навіть якщо це не робить сама KDE Connect.</string>
-  <string name="clipboard_android_x_incompat">У Android 10 вилучено доступ до буфера даних для усіх програм. Цей додаток буде вимкнено.</string>
   <string name="mpris_open_url">Продовжити відтворення тут</string>
   <string name="cant_open_url">Не вдалося відкрити адресу для продовження відтворення</string>
   <string name="bigscreen_home">Домівка</string>
@@ -413,7 +414,6 @@
   <string name="message_reply_label">ВІДПОВІСТИ</string>
   <string name="mark_as_read_label">ПОЗНАЧИТИ ЯК ПРОЧИТАНЕ</string>
   <string name="user_display_name">Ви</string>
-  <string name="set_default_sms_app_title">Надіслати MMS</string>
   <string name="set_group_message_as_mms_title">Надіслати групове MMS</string>
   <string name="set_long_text_as_mms_title">Надіслати довгий текст як MMS</string>
   <string name="convert_to_mms_after_title">Перетворити на MMS</string>
@@ -429,11 +429,13 @@
     <item>Встановлена зберігачем акумулятора</item>
     <item>Світла</item>
     <item>Темна</item>
+    <item>Чорна</item>
   </string-array>
   <string-array name="theme_list_v28">
     <item>Типова для системи</item>
     <item>Світла</item>
     <item>Темна</item>
+    <item>Чорна</item>
   </string-array>
   <string name="report_bug">Повідомити про ваду</string>
   <string name="donate">Підтримати фінансово</string>
@@ -444,15 +446,11 @@
   <string name="authors">Автори</string>
   <string name="thanks_to">Подяки</string>
   <string name="easter_egg">Великоднє яйце</string>
-  <string name="email_contributor">Написати учаснику розробки\n%s</string>
-  <string name="visit_contributors_homepage">Відвідати домашню сторінку учасника розробки\n%s</string>
   <string name="version">Версія %s</string>
   <string name="about_kde">Про KDE</string>
   <string name="kde_be_free">KDE — почувайтеся вільно!</string>
   <string name="kde">KDE</string>
   <string name="konqi">Konqi</string>
-  <string name="rise_up">Підняти</string>
-  <string name="rise_down">Опустити</string>
   <string name="click_here_to_type">Торкніться тут, щоб почати введення</string>
   <string name="clear_compose">Спорожнити</string>
   <string name="send_compose">Надіслати</string>
@@ -479,7 +477,6 @@
   <string name="send_clipboard">Надіслати вміст буфера</string>
   <string name="tap_to_execute">Торкніться, щоб виконати</string>
   <string name="plugin_stats">Статистика щодо додатків</string>
-  <string name="enable_udp_broadcast">Увімкнути виявлення пристроїв UDP</string>
   <string name="enable_bluetooth">Увімкнути Bluetooth (тест)</string>
   <string name="receive_notifications_permission_explanation">Для отримання сповіщень з інших пристроїв має бути уможливлено показ сповіщень</string>
   <string name="findmyphone_notifications_explanation">Для уможливлення дзвінків, коли програма перебуває у фоновому режимі, потрібні права доступу до сповіщень</string>

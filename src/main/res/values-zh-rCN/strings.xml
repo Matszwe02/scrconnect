@@ -271,13 +271,13 @@
   <string name="device_rename_confirm">重命名</string>
   <string name="refresh">刷新</string>
   <string name="unreachable_description">此配对设备不可达。请确认它已经连接到与您相同的网络。</string>
+  <string name="unreachable_unpaired_description">设备无法连接且未配对</string>
   <string name="no_wifi">您未连接到 Wi-Fi 网络，所以您可能无法看到任何设备。点击此处启用 Wi-Fi。</string>
   <string name="on_non_trusted_message">不在信任的网络上：自动发现已被禁用。</string>
   <string name="no_file_browser">未安装文件浏览器</string>
   <string name="pref_plugin_telepathy">发送短消息</string>
   <string name="pref_plugin_telepathy_desc">从桌面发送短消息</string>
   <string name="pref_plugin_telepathy_mms">发送彩信</string>
-  <string name="pref_plugin_telepathy_mms_desc">您需要将 KDE Connect 设置为默认短信应用程序才能通过它发送彩信。</string>
   <string name="findmyphone_title">找到我的手机</string>
   <string name="findmyphone_title_tablet">找到我的平板电脑</string>
   <string name="findmyphone_title_tv">查找我的电视</string>
@@ -301,9 +301,14 @@
   <string name="telephony_pref_blocked_title">已屏蔽的号码</string>
   <string name="telephony_pref_blocked_dialog_desc">不要显示来自这些号码的电话。一行一个号码</string>
   <string name="mpris_coverart_description">当前媒体的封面艺术</string>
-  <string name="settings_icon_description">设置图标</string>
   <string name="presenter_fullscreen">全屏</string>
   <string name="presenter_exit">退出演示</string>
+  <string name="presenter_change_zoom">更改缩放</string>
+  <string name="presenter_show_timer">显示计时器</string>
+  <string name="presenter_reset_timer">重置计时器</string>
+  <string name="presenter_zoom">缩放</string>
+  <string name="presenter_zoom_in">放大</string>
+  <string name="presenter_zoom_out">缩小</string>
   <string name="presenter_lock_tip">您可以锁定设备，用音量键作为上一页/下一页按钮</string>
   <string name="add_command">添加命令</string>
   <string name="addcommand_explanation">没有已注册的命令</string>
@@ -321,6 +326,7 @@
   <string name="notification_channel_high_priority">高优先级</string>
   <string name="mpris_stop">停止但前播放器</string>
   <string name="copy_url_to_clipboard">复制 URL 到剪贴板</string>
+  <string name="add_to_home_screen">添加到主屏幕</string>
   <string name="clipboard_toast">已复制到剪贴板</string>
   <string name="runcommand_notreachable">设备不可达</string>
   <string name="runcommand_notpaired">设备未配对</string>
@@ -366,7 +372,6 @@
   <string name="location_permission_needed_title">需要权限</string>
   <string name="bluetooth_permission_needed_desc">KDE Connect 需要权限才能使用蓝牙连接并配对附近的设备。</string>
   <string name="location_permission_needed_desc">KDE Connect 需要后台位置权限才能在后台检测您连接到的 WiFi 网络。后台位置权限是一个敏感权限，这是因为该权限可以让应用程序通过您周围的 WiFi 网络名称来查找您的位置。尽管 KDE Connect 申请了该权限，但它不会对您进行定位。</string>
-  <string name="clipboard_android_x_incompat">Android 10 已删除所有应用的剪贴板访问权限。此插件将被禁用。</string>
   <string name="mpris_open_url">继续在此播放</string>
   <string name="cant_open_url">无法大概 URL 继续播放</string>
   <string name="bigscreen_home">主页</string>
@@ -385,7 +390,6 @@
   <string name="message_reply_label">回复</string>
   <string name="mark_as_read_label">标记为已读</string>
   <string name="user_display_name">您</string>
-  <string name="set_default_sms_app_title">发送彩信</string>
   <string name="set_group_message_as_mms_title">群发彩信</string>
   <string name="set_long_text_as_mms_title">将长文本以彩信形式发送</string>
   <string name="convert_to_mms_after_title">转换为彩信</string>
@@ -401,11 +405,13 @@
     <item>由省电模式设定</item>
     <item>浅色主题</item>
     <item>深色主题</item>
+    <item>Black</item>
   </string-array>
   <string-array name="theme_list_v28">
     <item>系统默认</item>
     <item>浅色</item>
     <item>深色</item>
+    <item>Black</item>
   </string-array>
   <string name="report_bug">报告缺陷</string>
   <string name="donate">捐款</string>
@@ -416,15 +422,11 @@
   <string name="authors">作者</string>
   <string name="thanks_to">致谢</string>
   <string name="easter_egg">彩蛋</string>
-  <string name="email_contributor">写信给贡献者\n%s</string>
-  <string name="visit_contributors_homepage">访问贡献者主页\n%s</string>
   <string name="version">版本 %s</string>
   <string name="about_kde">关于 KDE</string>
   <string name="kde_be_free">KDE - 为自由而生！</string>
   <string name="kde">KDE</string>
   <string name="konqi">Konqi</string>
-  <string name="rise_up">上升</string>
-  <string name="rise_down">下降</string>
   <string name="click_here_to_type">轻触此处输入</string>
   <string name="clear_compose">清除</string>
   <string name="send_compose">发送</string>
@@ -451,7 +453,6 @@
   <string name="send_clipboard">发送剪贴板</string>
   <string name="tap_to_execute">轻触执行</string>
   <string name="plugin_stats">插件状态</string>
-  <string name="enable_udp_broadcast">启用 UPnP 设备发现</string>
   <string name="enable_bluetooth">启用蓝牙 (测试)</string>
   <string name="receive_notifications_permission_explanation">需要允许通知才能从其他设备接收通知</string>
   <string name="findmyphone_notifications_explanation">需要通知权限，这样当应用程序处于后台时手机可以发出铃声</string>

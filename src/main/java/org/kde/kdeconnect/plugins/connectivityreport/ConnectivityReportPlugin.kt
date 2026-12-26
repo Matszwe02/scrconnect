@@ -35,7 +35,9 @@ class ConnectivityReportPlugin : Plugin() {
      *     "signalStrengths": {
      *         "6": {
      *             "networkType": "4G",
-     *             "signalStrength": 3
+     *             "signalStrength": 3,
+     *             "name": "Vodafone",
+     *             "slot": 1
      *         },
      *         "17": {
      *             "networkType": "HSPA",
@@ -49,14 +51,14 @@ class ConnectivityReportPlugin : Plugin() {
 
     var listener = object : ConnectivityListener.StateCallback {
         override fun statesChanged(states : Map<Int, SubscriptionState>) {
-            if (states.isEmpty()) {
-                return
-            }
+            val activeStates = states.filterValues { !it.isOff }
             val signalStrengths = buildJsonObject {
-                states.forEach { (subID: Int, subscriptionState: SubscriptionState) ->
+                activeStates.forEach { (subID: Int, subscriptionState: SubscriptionState) ->
                     putJsonObject(subID.toString()) {
                         put("networkType", subscriptionState.networkType)
                         put("signalStrength", subscriptionState.signalStrength)
+                        subscriptionState.name?.let { put("name", it) }
+                        if (subscriptionState.slot >= 0) put("slot", subscriptionState.slot)
                     }
                 }
             }

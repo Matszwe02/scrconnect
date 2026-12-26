@@ -1,7 +1,8 @@
 /*
  * SPDX-FileCopyrightText: 2026 KDE Connect contributors
+ * SPDX-FileCopyrightText: 2018 Genymobile, 2018-2026 Romain Vimont (REPORT_DESCRIPTOR, from scrcpy, Apache-2.0)
  *
- * SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+ * SPDX-License-Identifier: GPL-3.0-only AND Apache-2.0
  */
 package org.kde.kdeconnect.plugins.inputdevicesreceiver
 

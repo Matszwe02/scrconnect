@@ -17,7 +17,7 @@ desktop() {
   DESTDIR="$PWD/AppDir" ninja -C build install
 
   N=$ROOT/$B M=/usr/lib/x86_64-linux-gnu
-  mkdir -p "$N/lib/nogpu" "$N/qt6" "$N/share" "$N/licenses"
+  mkdir -p "$N/lib/nogpu" "$N/qt6" "$N/share"
   cp -a AppDir/usr "$N/"
   # Qt plugins and QML modules: the system's, then ours
   cp -a "$M/qt6/plugins" "$M/qt6/qml" "$N/qt6/"
@@ -63,9 +63,39 @@ exec "$H/usr/bin/$b" "$@"
 R
   cp docker/packaging/scrconnect "$N/"
   chmod +x "$N/run.sh" "$N/scrconnect"
-  cp scrcpy/LICENSE "$N/licenses/scrcpy-LICENSE-Apache-2.0.txt"
-  cp -r desktop/LICENSES "$N/licenses/kdeconnect-kde-LICENSES"
+  licenses
   tar -I 'xz -T0 -6' -cf "dist/scrconnect-$VERSION-linux-x86_64.tar.xz" $B
+}
+
+# Our license files and the copyright notice of every package that a bundled file came from
+licenses() {
+  L=$ROOT/$B/licenses M=/usr/lib/x86_64-linux-gnu
+  rm -rf "$L"
+  mkdir -p "$L/packages"
+  cp LICENSE THIRD_PARTY.md "$L/"
+  cp scrcpy/LICENSE "$L/scrcpy-LICENSE-Apache-2.0.txt"
+  cp -r desktop/LICENSES "$L/kdeconnect-kde-LICENSES"
+  cp -rL /usr/share/common-licenses "$L/common-licenses" # the notices refer to these texts
+  find "$B/lib" -maxdepth 1 -name '*.so*' ! -name 'libkdeconnect*' -printf '%f\n' | sort > "$L/libs"
+  # The packages of the libraries and of the directories copied whole
+  awk -v m="$M" -v libs="$L/libs" -v missing="$L/missing" '
+    BEGIN { while ((getline l < libs) > 0) want[l] = 1 }
+    { n = $0; sub(/.*\//, "", n); lib = (n in want) && $0 ~ "^(/usr)?/lib/" }
+    lib { found[n] = 1 }
+    lib || index($0, m "/qt6/plugins/") == 1 || index($0, m "/qt6/qml/") == 1 || index($0, m "/spa-0.2/") == 1 \
+      || index($0, m "/pipewire-0.3/") == 1 || index($0, "/usr/share/icons/") == 1 {
+      p = FILENAME; sub(/.*\//, "", p); sub(/(:[a-z0-9]+)?\.list$/, "", p); print p
+    }
+    END { for (l in want) if (!(l in found)) print "no package for " l > missing }
+  ' /var/lib/dpkg/info/*.list | sort -u | while read -r p; do
+    if [ -e "/usr/share/doc/$p/copyright" ]; then
+      cp -L "/usr/share/doc/$p/copyright" "$L/packages/$p.txt"
+    else
+      echo "no copyright file for $p" >> "$L/missing"
+    fi
+  done
+  rm "$L/libs"
+  if [ -s "$L/missing" ]; then cat "$L/missing" >&2; return 1; fi
 }
 
 appimage() {

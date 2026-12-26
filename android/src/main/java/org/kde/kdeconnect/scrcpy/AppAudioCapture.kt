@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2018 Genymobile, Romain Vimont (the audio policy and app environment set-up, from scrcpy's
  * AudioPlaybackCapture, FakeContext and Workarounds, Apache-2.0)
  *
- * SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+ * SPDX-License-Identifier: GPL-3.0-only AND Apache-2.0
  */
 package org.kde.kdeconnect.scrcpy
 

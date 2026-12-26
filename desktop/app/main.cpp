@@ -46,7 +46,7 @@ int main(int argc, char *argv[])
                          QStringLiteral("SCR Connect"),
                          QStringLiteral(KDECONNECT_VERSION_STRING),
                          i18n("KDE Connect fork with screen sharing using scrcpy"),
-                         KAboutLicense::GPL,
+                         KAboutLicense::GPL_V3,
                          i18n("© 2015–2025 KDE Connect Team"));
     aboutData.addAuthor(i18n("Aleix Pol Gonzalez"), {}, QStringLiteral("aleixpol@kde.org"));
     aboutData.addAuthor(i18n("Albert Vaca Cintora"), {}, QStringLiteral("albertvaka@kde.org"));

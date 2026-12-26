@@ -9,8 +9,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kdeconnect-kde\n"
 "Report-Msgid-Bugs-To: https://bugs.kde.org\n"
-"POT-Creation-Date: 2026-10-09 02:58+0000\n"
-"PO-Revision-Date: 2026-06-21 11:07+0200\n"
+"POT-Creation-Date: 2026-10-30 00:53+0000\n"
+"PO-Revision-Date: 2026-11-11 20:04+0100\n"
 "Last-Translator: Josep M. Ferrer <txemaq@gmail.com>\n"
 "Language-Team: Catalan <kde-i18n-ca@kde.org>\n"
 "Language: ca@valencia\n"
@@ -21,57 +21,57 @@ msgstr ""
 "X-Accelerator-Marker: &\n"
 "X-Generator: Lokalize 25.04.0\n"
 
-#: main.cpp:46 main.cpp:48
+#: main.cpp:45 main.cpp:47
 #, kde-format
 msgid "KDE Connect"
 msgstr "KDE Connect"
 
-#: main.cpp:50
+#: main.cpp:49
 #, kde-format
 msgid "© 2015–2025 KDE Connect Team"
 msgstr "© 2015–2025 Equip de KDE Connect"
 
-#: main.cpp:51
+#: main.cpp:50
 #, kde-format
 msgid "Aleix Pol Gonzalez"
 msgstr "Aleix Pol Gonzalez"
 
-#: main.cpp:52
+#: main.cpp:51
 #, kde-format
 msgid "Albert Vaca Cintora"
 msgstr "Albert Vaca Cintora"
 
-#: main.cpp:53
+#: main.cpp:52
 #, kde-format
 msgctxt "NAME OF TRANSLATORS"
 msgid "Your names"
 msgstr "Antoni Bella"
 
-#: main.cpp:53
+#: main.cpp:52
 #, kde-format
 msgctxt "EMAIL OF TRANSLATORS"
 msgid "Your emails"
 msgstr "antonibella5@yahoo.com"
 
-#: main.cpp:84
+#: main.cpp:83
 #, kde-format
 msgctxt "@info:shell"
 msgid "Device id to open the app in"
-msgstr "ID de dispositiu en el qual obrir-hi l'aplicació"
+msgstr "ID de dispositiu en el qual obrir l'aplicació"
 
-#: main.cpp:87
+#: main.cpp:86
 #, kde-format
 msgctxt "@info:shell"
 msgid "Configuration module to show, requires --device to be set."
 msgstr "Mòdul de configuració a mostrar, requerix que s'establisca «--device»."
 
-#: main.cpp:91
+#: main.cpp:90
 #, kde-format
 msgctxt "command line description"
 msgid "Replace an existing instance"
 msgstr "Substituïx una instància existent"
 
-#: main.cpp:94
+#: main.cpp:93
 #, kde-format
 msgid "URL to share"
 msgstr "URL que s'ha de compartir"
@@ -106,126 +106,131 @@ msgstr "Xarxa mòbil: sense senyal"
 msgid "Mobile Network: %1"
 msgstr "Xarxa mòbil: %1"
 
-#: qml/DevicePage.qml:46
+#: qml/DevicePage.qml:54
 #, kde-format
 msgid "Unpair"
 msgstr "Desaparella"
 
-#: qml/DevicePage.qml:51
+#: qml/DevicePage.qml:59
 #, kde-format
 msgid "Send Ping"
 msgstr "Envia un ping"
 
-#: qml/DevicePage.qml:59 qml/PluginSettings.qml:20
+#: qml/DevicePage.qml:67 qml/PluginSettings.qml:21
 #, kde-format
 msgid "Plugin Settings"
 msgstr "Configureu el connector"
 
-#: qml/DevicePage.qml:75
+#: qml/DevicePage.qml:83
 #, kde-format
 msgctxt "@title:group device page section header"
 msgid "Actions"
 msgstr "Accions"
 
-#: qml/DevicePage.qml:77
+#: qml/DevicePage.qml:85
 #, kde-format
 msgctxt "@title:group device page section header"
 msgid "Controls"
 msgstr "Controls"
 
-#: qml/DevicePage.qml:79
+#: qml/DevicePage.qml:87
 #, kde-format
 msgctxt "@title:group device page section header"
 msgid "Information"
 msgstr "Informació"
 
-#: qml/DevicePage.qml:141
+#: qml/DevicePage.qml:149
 #, kde-format
 msgid "Multimedia control"
 msgstr "Control multimèdia"
 
-#: qml/DevicePage.qml:149
+#: qml/DevicePage.qml:157
+#, kde-format
+msgid "Notifications"
+msgstr "Notificacions"
+
+#: qml/DevicePage.qml:165
 #, kde-format
 msgid "Remote input"
 msgstr "Entrada remota"
 
-#: qml/DevicePage.qml:157 qml/runcommand.qml:16
+#: qml/DevicePage.qml:173 qml/runcommand.qml:16
 #, kde-format
 msgid "Run command"
 msgstr "Executa una ordre"
 
-#: qml/DevicePage.qml:165 qml/presentationRemote.qml:15
+#: qml/DevicePage.qml:181 qml/presentationRemote.qml:15
 #, kde-format
 msgid "Presentation Remote"
 msgstr "Presentació remota"
 
-#: qml/DevicePage.qml:174 qml/volume.qml:16
+#: qml/DevicePage.qml:190 qml/volume.qml:16
 #, kde-format
 msgid "Volume control"
 msgstr "Control del volum"
 
-#: qml/DevicePage.qml:184
+#: qml/DevicePage.qml:200
 #, kde-format
 msgid "SMS Messages"
 msgstr "Missatges SMS"
 
-#: qml/DevicePage.qml:192 qml/mousepad.qml:44
+#: qml/DevicePage.qml:208 qml/mousepad.qml:44
 #, kde-format
 msgid "Lock"
 msgstr "Bloqueja"
 
-#: qml/DevicePage.qml:192
+#: qml/DevicePage.qml:208
 #, kde-format
 msgid "Unlock"
 msgstr "Desbloqueja"
 
-#: qml/DevicePage.qml:200
+#: qml/DevicePage.qml:216
 #, kde-format
 msgid "Find Device"
 msgstr "Troba el dispositiu"
 
-#: qml/DevicePage.qml:208
+#: qml/DevicePage.qml:224
 #, kde-format
 msgid "Send Clipboard"
 msgstr "Envia el porta-retalls"
 
-#: qml/DevicePage.qml:215
+#: qml/DevicePage.qml:232
 #, kde-format
 msgid "Share File"
 msgstr "Compartix el fitxer"
 
-#: qml/DevicePage.qml:223
+#: qml/DevicePage.qml:240
 #, kde-format
 msgid "Browse this device"
 msgstr "Navega per este dispositiu"
 
-#: qml/DevicePage.qml:231
+#: qml/DevicePage.qml:248
 #, kde-format
 msgid "Stop virtual monitor session"
 msgstr "Para la sessió de monitor virtual"
 
-#: qml/DevicePage.qml:231
+#: qml/DevicePage.qml:248
 #, kde-format
 msgid "Use device as an external monitor"
 msgstr "Utilitza el dispositiu com un monitor extern"
 
-#: qml/DevicePage.qml:262
+#: qml/DevicePage.qml:279
 #, kde-format
 msgid "Address: %1 via %2"
-msgstr "Adreç: %1 mitjançant %2"
+msgstr "Adreça: %1 mitjançant %2"
 
-#: qml/DevicePage.qml:272
+#: qml/DevicePage.qml:299
 #, kde-format
 msgid "This device is not paired."
 msgstr "Este dispositiu no està aparellat."
 
-#: qml/DevicePage.qml:276
+#: qml/DevicePage.qml:303
 #, kde-format
 msgctxt "Request pairing with a given device"
 msgid "Pair"
 msgstr "Aparella"
 
-#: qml/DevicePage.qml:283 qml/DevicePage.qml:292
+#: qml/DevicePage.qml:310 qml/DevicePage.qml:319
 #, kde-format
 msgid ""
 "Pair requested\n"
@@ -234,70 +239,82 @@ msgstr ""
 "S'ha demanat aparellar\n"
 "Clau:"
 
-#: qml/DevicePage.qml:298
+#: qml/DevicePage.qml:325
 #, kde-format
 msgid "Accept"
 msgstr "Accepta"
 
-#: qml/DevicePage.qml:304
+#: qml/DevicePage.qml:331
 #, kde-format
 msgid "Reject"
 msgstr "Rebutja"
 
-#: qml/DevicePage.qml:315
+#: qml/DevicePage.qml:340
 #, kde-format
 msgid "This device is not reachable"
 msgstr "No es pot accedir a este dispositiu"
 
-#: qml/DevicePage.qml:323
+#: qml/DevicePage.qml:348
 #, kde-format
 msgid "Please choose a file"
 msgstr "Trieu un fitxer"
 
-#: qml/Main.qml:87
+#: qml/Main.qml:93
+#, kde-format
+msgctxt "@action:button"
+msgid "Open device list"
+msgstr "Obri la llista de dispositius"
+
+#: qml/Main.qml:94
+#, kde-format
+msgctxt "@action:button"
+msgid "Close device list"
+msgstr "Tanca la llista de dispositius"
+
+#: qml/Main.qml:113
 #, kde-format
 msgid "Devices"
 msgstr "Dispositius"
 
-#: qml/Main.qml:95
+#: qml/Main.qml:121
 #, kde-format
 msgctxt "@action:button"
 msgid "Refresh"
 msgstr "Actualitza"
 
-#: qml/Main.qml:98
+#: qml/Main.qml:124
 #, kde-format
 msgctxt "@action:button accessible"
 msgid "Refresh Devices"
 msgstr "Actualitza la llista dels dispositius"
 
-#: qml/Main.qml:134
+#: qml/Main.qml:160
 #, kde-format
 msgid "Remembered"
 msgstr "Recordats"
 
-#: qml/Main.qml:136
+#: qml/Main.qml:162
 #, kde-format
 msgid "Available"
 msgstr "Disponible"
 
-#: qml/Main.qml:138
+#: qml/Main.qml:164
 #, kde-format
 msgid "Connected"
 msgstr "Connectat"
 
-#: qml/Main.qml:143
+#: qml/Main.qml:169
 #, kde-format
 msgid "No devices found"
 msgstr "No s'ha trobat cap dispositiu"
 
-#: qml/Main.qml:216
+#: qml/Main.qml:248
 #, kde-format
 msgctxt "@action:button"
 msgid "Settings"
 msgstr "Configuració"
 
-#: qml/Main.qml:231
+#: qml/Main.qml:263
 #, kde-format
 msgid "Settings"
 msgstr "Configuració"
@@ -337,20 +354,53 @@ msgstr "Clic dret"
 msgid "Multimedia Controls"
 msgstr "Controls multimèdia"
 
-#: qml/mpris.qml:68
+#: qml/mpris.qml:66
 #, kde-format
 msgid "No players available"
 msgstr "No hi ha disponible cap reproductor"
 
-#: qml/mpris.qml:128
+#: qml/mpris.qml:126
 #, kde-format
 msgid "%1 - %2"
 msgstr "%1 – %2"
 
-#: qml/PluginSettings.qml:140
+#: qml/NotificationPanel.qml:21
 #, kde-format
-msgid "Configure plugin"
-msgstr "Configura el connector"
+msgctxt "@title:window"
+msgid "Notifications"
+msgstr "Notificacions"
+
+#: qml/NotificationPanel.qml:33
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "No notifications"
+msgstr "Sense notificacions"
+
+#: qml/NotificationPanel.qml:173
+#, kde-format
+msgid "Reply"
+msgstr "Respon"
+
+#: qml/NotificationPanel.qml:188
+#, kde-format
+msgid "Dismiss"
+msgstr "Descarta"
+
+#: qml/NotificationPanel.qml:215
+#, kde-format
+msgid "Cancel"
+msgstr "Cancel·la"
+
+#: qml/NotificationPanel.qml:233
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "Reply to %1…"
+msgstr "Respon a %1…"
+
+#: qml/NotificationPanel.qml:252
+#, kde-format
+msgid "Send"
+msgstr "Envia"
 
 #: qml/presentationRemote.qml:22
 #, kde-format
@@ -379,7 +429,7 @@ msgstr "Edita les ordres"
 msgid "You can edit commands on the connected device"
 msgstr "Podeu editar les ordres al dispositiu connectat"
 
-#: qml/runcommand.qml:53
+#: qml/runcommand.qml:51
 #, kde-format
 msgid "No commands defined"
 msgstr "No s'ha definit cap ordre"
@@ -454,5 +504,5 @@ msgstr "Aplicació d'iOS KDE Connect"
 
 #: qml/WelcomePage.qml:69
 #, kde-format
-msgid "Apple Store"
-msgstr "Apple Store"
+msgid "App Store"
+msgstr "Botiga d'aplicacions"

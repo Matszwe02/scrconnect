@@ -5,9 +5,12 @@
  */
 
 #include <QCoreApplication>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QSocketNotifier>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryFile>
 #include <QTest>
 #include <backends/lan/uploadjob.h>
@@ -21,6 +24,7 @@
 #include "testdaemon.h"
 #include "testdevice.h"
 #include <backends/lan/compositeuploadjob.h>
+#include <backends/lan/lanlinkprovider.h>
 #include <backends/pairinghandler.h>
 #include <plugins/share/shareplugin.h>
 
@@ -60,7 +64,7 @@ private Q_SLOTS:
         QByteArray content("12312312312313213123213123");
 
         QTemporaryFile temp;
-        temp.open();
+        QVERIFY(temp.open());
         temp.write(content);
         temp.close();
 
@@ -106,7 +110,7 @@ private Q_SLOTS:
         QCOMPARE(device->isPaired(), true);
 
         QTemporaryFile temp;
-        temp.open();
+        QVERIFY(temp.open());
         temp.close();
         QCOMPARE(QFileInfo(temp.fileName()).size(), 0);
 
@@ -148,7 +152,7 @@ private Q_SLOTS:
         QSignalSpy spyUpload(job, &KJob::result);
         job->start();
 
-        f->open(QIODevice::ReadWrite);
+        QVERIFY(f->open(QIODevice::ReadWrite));
 
         FileTransferJob *ft = np.createPayloadTransferJob(QUrl::fromLocalFile(destFile));
 
@@ -221,6 +225,27 @@ private Q_SLOTS:
         QCOMPARE(resultFile.size(), 0);
     }
 
+    void testUploadMissingInput()
+    {
+        QTemporaryFile temporaryFile;
+        QVERIFY(temporaryFile.open());
+        const QString missingFilePath = temporaryFile.fileName();
+        temporaryFile.close();
+        QVERIFY(QFile::remove(missingFilePath));
+
+        QSharedPointer<QFile> input(new QFile(missingFilePath));
+        NetworkPacket packet(PACKET_TYPE_SHARE_REQUEST);
+        packet.setPayload(input, 1);
+
+        UploadJob job(packet);
+        QSignalSpy resultSpy(&job, &KJob::result);
+        job.start();
+
+        QVERIFY(resultSpy.wait());
+        QVERIFY(job.error());
+        QVERIFY(!job.errorText().isEmpty());
+    }
+
     void testMultipleEmptyFilesInOneCompositeUpload()
     {
         // Regression test for a bug where sending several empty files in one go got the count
@@ -238,7 +263,7 @@ private Q_SLOTS:
         TestDevice *device = new TestDevice(this, deviceInfo.id);
 
         QTemporaryFile empty;
-        empty.open();
+        QVERIFY(empty.open());
         empty.close();
 
         CompositeUploadJob *job = new CompositeUploadJob(device, false);
@@ -271,6 +296,95 @@ private Q_SLOTS:
         QVERIFY(!last->payload());
     }
 
+    void testReceiverConnectsForNextFileEarly()
+    {
+        // While a file is being sent, the next one is announced and the receiver (e.g. Android)
+        // connects for it right away, but only reads from it once it's done with the current file.
+        // That early connection must not be mixed up with the current transfer.
+        DeviceInfo deviceInfo = KdeConnectConfig::instance().deviceInfo();
+        KdeConnectConfig::instance().addTrustedDevice(deviceInfo);
+
+        TestDevice *device = new TestDevice(this, deviceInfo.id);
+
+        const int numFiles = 3;
+        const qint64 size = 64 * 1024 * 1024;
+        QList<QSharedPointer<QTemporaryFile>> originFiles;
+        CompositeUploadJob *job = new CompositeUploadJob(device, false);
+        // The sender can finish before the last receiver does, so don't let the job get deleted while we wait for that one
+        job->setAutoDelete(false);
+        const auto deleteJob = qScopeGuard([job] {
+            delete job;
+        });
+        for (int i = 0; i < numFiles; ++i) {
+            QSharedPointer<QTemporaryFile> originFile(new QTemporaryFile);
+            QVERIFY(originFile->open());
+            QByteArray block(1024 * 1024, char('a' + i));
+            for (qint64 written = 0; written < size; written += block.size()) {
+                block[0] = char(written / block.size()); // Make every block different
+                QCOMPARE(originFile->write(block), block.size());
+            }
+            originFile->close();
+            originFiles.append(originFile);
+
+            QSharedPointer<QFile> input(new QFile(originFile->fileName()));
+            NetworkPacket np(PACKET_TYPE_SHARE_REQUEST);
+            np.setPayload(input, size);
+            job->addSubjob(new UploadJob(np));
+        }
+
+        QSignalSpy spyUpload(job, &KJob::result);
+        job->start();
+
+        // Connect for every file as soon as it's announced (real clients announce the next file as soon as the first starts its transfer)
+        QList<FileTransferJob *> transferJobs;
+        QStringList destFiles;
+        auto connectForAnnouncedFile = [&]() {
+            QTRY_COMPARE_WITH_TIMEOUT(device->getSentPackets(), transferJobs.size() + 1, 10000);
+            const quint16 port = device->getLastPacket()->payloadTransferInfo().value(QStringLiteral("port")).toInt();
+            QVERIFY(port);
+
+            QSharedPointer<QSslSocket> socket(new QSslSocket);
+            LanLinkProvider::configureSslSocket(socket.data(), deviceInfo.id, true);
+            connect(socket.data(), &QAbstractSocket::disconnected, socket.data(), &QAbstractSocket::readChannelFinished);
+            // Don't buffer the whole file before we start reading it, so the sender is still sending it when we connect for the next one
+            socket->setReadBufferSize(64 * 1024);
+            socket->connectToHostEncrypted(QStringLiteral("127.0.0.1"), port, QIODevice::ReadWrite);
+
+            const QString destFile = QDir::tempPath() + QStringLiteral("/kdeconnect-test-early-%1").arg(transferJobs.size());
+            QFile(destFile).remove();
+            NetworkPacket receiveNp(PACKET_TYPE_SHARE_REQUEST);
+            receiveNp.setPayload(socket, size);
+            transferJobs.append(receiveNp.createPayloadTransferJob(QUrl::fromLocalFile(destFile)));
+            destFiles.append(destFile);
+        };
+
+        connectForAnnouncedFile();
+        for (int i = 0; i < numFiles; ++i) {
+            if (i + 1 < numFiles) {
+                connectForAnnouncedFile(); // The next file gets announced once this one starts
+                if (QTest::currentTestFailed()) {
+                    return;
+                }
+            }
+            QSignalSpy spyTransfer(transferJobs[i], &KJob::result);
+            transferJobs[i]->start();
+            QVERIFY(spyTransfer.wait(30000));
+            QCOMPARE(transferJobs[i]->error(), 0);
+
+            QFile resultFile(destFiles[i]);
+            QVERIFY(originFiles[i]->open());
+            QVERIFY(resultFile.open(QIODevice::ReadOnly));
+            QCOMPARE(resultFile.size(), size);
+            QCOMPARE(resultFile.readAll(), originFiles[i]->readAll());
+            originFiles[i]->close();
+            resultFile.remove();
+        }
+
+        QVERIFY(spyUpload.count() || spyUpload.wait());
+        QCOMPARE(job->error(), 0);
+        QCOMPARE(device->getSentPackets(), numFiles);
+    }
+
     void testMoreDataThanAnnounced()
     {
         // A sender can announce a size that turns out to be smaller than what it then sends,
@@ -298,7 +412,7 @@ private Q_SLOTS:
         job->addSubjob(uj);
         job->start();
 
-        f->open(QIODevice::ReadWrite);
+        QVERIFY(f->open(QIODevice::ReadWrite));
 
         FileTransferJob *ft = np.createPayloadTransferJob(QUrl::fromLocalFile(destFile));
         QSignalSpy spyTransfer(ft, &KJob::result);
@@ -342,7 +456,7 @@ private Q_SLOTS:
         job->addSubjob(uj);
         job->start();
 
-        f->open(QIODevice::ReadWrite);
+        QVERIFY(f->open(QIODevice::ReadWrite));
 
         FileTransferJob *ft = np.createPayloadTransferJob(QUrl::fromLocalFile(destFile));
         QSignalSpy spyTransfer(ft, &KJob::result);
@@ -386,6 +500,106 @@ private Q_SLOTS:
 
         QVERIFY(spy.wait(5000));
         QCOMPARE(job->error(), CompositeUploadJob::ConnectionTimeoutError);
+    }
+
+    void testTlsHandshakeTimeout()
+    {
+        const QString aFile = QFINDTESTDATA("sendfiletest.cpp");
+
+        DeviceInfo deviceInfo = KdeConnectConfig::instance().deviceInfo();
+        KdeConnectConfig::instance().addTrustedDevice(deviceInfo);
+
+        TestDevice *device = new TestDevice(this, deviceInfo.id);
+        m_daemon->addDevice(device);
+
+        QSharedPointer<QFile> f(new QFile(aFile));
+        NetworkPacket np(PACKET_TYPE_SHARE_REQUEST);
+        np.setPayload(f, f->size());
+
+        CompositeUploadJob *job = new CompositeUploadJob(device, false);
+#ifdef BUILD_TESTING
+        job->testSetTimeoutMs(1000);
+#endif
+        job->addSubjob(new UploadJob(np));
+
+        QSignalSpy spy(job, &KJob::result);
+        job->start();
+
+        QTRY_VERIFY(device->getLastPacket());
+        const quint16 port = device->getLastPacket()->payloadTransferInfo().value(QStringLiteral("port")).toUInt();
+        QVERIFY(port);
+
+        QTcpSocket socket;
+        socket.connectToHost(QHostAddress::LocalHost, port);
+        QVERIFY(socket.waitForConnected());
+
+        QVERIFY(spy.wait(5000));
+        QCOMPARE(job->error(), CompositeUploadJob::ConnectionTimeoutError);
+    }
+
+    void testPayloadConnectionAlreadyFailed()
+    {
+        // The sender closes its payload port when it gives up waiting for us. If its request only
+        // reaches us after that, the transfer has to fail instead of waiting forever.
+        const QString destFile = QDir::tempPath() + QStringLiteral("/kdeconnect-test-connection-already-failed");
+        QFile(destFile).remove();
+
+        DeviceInfo deviceInfo = KdeConnectConfig::instance().deviceInfo();
+        KdeConnectConfig::instance().addTrustedDevice(deviceInfo);
+
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const quint16 port = server.serverPort();
+        server.close();
+
+        QSharedPointer<QSslSocket> socket(new QSslSocket);
+        LanLinkProvider::configureSslSocket(socket.data(), deviceInfo.id, true);
+        QSignalSpy spyError(socket.data(), &QAbstractSocket::errorOccurred);
+        socket->connectToHostEncrypted(QStringLiteral("127.0.0.1"), port, QIODevice::ReadWrite);
+        // Like a file that waits behind another one, the job only starts once the connection is already gone
+        QVERIFY(spyError.count() || spyError.wait(5000));
+
+        NetworkPacket np(PACKET_TYPE_SHARE_REQUEST);
+        np.setPayload(socket, 1000);
+
+        FileTransferJob *ft = np.createPayloadTransferJob(QUrl::fromLocalFile(destFile));
+        QSignalSpy spyTransfer(ft, &KJob::result);
+        ft->start();
+
+        QVERIFY(spyTransfer.count() || spyTransfer.wait(5000));
+        QVERIFY(ft->error());
+        QVERIFY(!QFile::exists(destFile));
+    }
+
+    void testPayloadConnectionFailsWhileWaiting()
+    {
+        // The connection gets accepted but is dropped before any data is sent
+        const QString destFile = QDir::tempPath() + QStringLiteral("/kdeconnect-test-connection-fails-while-waiting");
+        QFile(destFile).remove();
+
+        DeviceInfo deviceInfo = KdeConnectConfig::instance().deviceInfo();
+        KdeConnectConfig::instance().addTrustedDevice(deviceInfo);
+
+        QTcpServer server;
+        connect(&server, &QTcpServer::newConnection, &server, [&server] {
+            delete server.nextPendingConnection();
+        });
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+
+        QSharedPointer<QSslSocket> socket(new QSslSocket);
+        LanLinkProvider::configureSslSocket(socket.data(), deviceInfo.id, true);
+        socket->connectToHostEncrypted(QStringLiteral("127.0.0.1"), server.serverPort(), QIODevice::ReadWrite);
+
+        NetworkPacket np(PACKET_TYPE_SHARE_REQUEST);
+        np.setPayload(socket, 1000);
+
+        FileTransferJob *ft = np.createPayloadTransferJob(QUrl::fromLocalFile(destFile));
+        QSignalSpy spyTransfer(ft, &KJob::result);
+        ft->start();
+
+        QVERIFY(spyTransfer.count() || spyTransfer.wait(5000));
+        QVERIFY(ft->error());
+        QVERIFY(!QFile::exists(destFile));
     }
 
 private:

@@ -27,6 +27,7 @@
 
 #include "core/daemon.h"
 #include "core/filetransferjob.h"
+#include "core/notificationserverinfo.h"
 #include "plugin_share_debug.h"
 
 K_PLUGIN_CLASS_WITH_JSON(SharePlugin, "kdeconnect_share.json")
@@ -97,26 +98,17 @@ void SharePlugin::setDateCreated(const QUrl &destination, const qint64 timestamp
     receivedFile.setFileTime(QDateTime::fromMSecsSinceEpoch(timestamp), QFileDevice::FileTime(QFileDevice::FileBirthTime));
 }
 
+static bool isWebUrl(QUrl &url)
+{
+    if (!url.isValid()) {
+        return false;
+    }
+    const QString scheme = url.scheme();
+    return scheme == QStringLiteral("http") || scheme == QStringLiteral("https") || scheme == QStringLiteral("mailto");
+}
+
 void SharePlugin::receivePacket(const NetworkPacket &np)
 {
-    /*
-        //TODO: Write a test like this
-        if (np.type() == PACKET_TYPE_PING) {
-
-            qCDebug(KDECONNECT_PLUGIN_SHARE) << "sending file" << (QDesktopServices::storageLocation(QDesktopServices::HomeLocation) + "/.bashrc");
-
-            NetworkPacket out(PACKET_TYPE_SHARE_REQUEST);
-            out.set("filename", mDestinationDir + "itworks.txt");
-            AutoClosingQFile* file = new AutoClosingQFile(QDesktopServices::storageLocation(QDesktopServices::HomeLocation) + "/.bashrc"); //Test file to
-       transfer
-
-            out.setPayload(file, file->size());
-
-            device()->sendPacket(out);
-
-        }
-    */
-
     qCDebug(KDECONNECT_PLUGIN_SHARE) << "File transfer";
 
     if (np.hasPayload() || np.has(QStringLiteral("filename"))) {
@@ -159,14 +151,23 @@ void SharePlugin::receivePacket(const NetworkPacket &np)
 
         QUrl url;
         QStringList lines = text.split(QStringLiteral("\n"), Qt::SkipEmptyParts);
-        if (lines.count()) {
-            url.setUrl(lines[lines.count() - 1].trimmed());
+        if (!lines.isEmpty()) {
+            url.setUrl(lines.last().trimmed());
         }
 
         KNotification *notif = new KNotification(QStringLiteral("textShareReceived"));
         notif->setComponentName(QStringLiteral("kdeconnect"));
         notif->setText(text);
-        notif->setTitle(i18nc("@info Some piece of text was received from a connected device", "Shared text from %1 copied to clipboard", device()->name()));
+        if (NotificationServerInfo::instance().supportedHints().testFlag(NotificationServerInfo::X_KDE_ORIGIN_NAME)) {
+            notif->setTitle(i18nc("@info Some piece of text was received from a connected device", "Shared text copied to clipboard", device()->name()));
+            notif->setHint(QStringLiteral("x-kde-origin-name"), device()->name());
+        } else {
+            notif->setTitle(
+                i18nc("@info Some piece of text was received from a connected device", "Shared text from %1 copied to clipboard", device()->name()));
+        }
+
+        // Mark this notification so sendnotifications can filter it out and not echo it back to the device
+        notif->setHint(QStringLiteral("x-kdeconnect-source-device"), device()->name());
 
         auto openTextEditor = [this, text, notif] {
             KService::Ptr service = KApplicationTrader::preferredService(QStringLiteral("text/plain"));
@@ -174,6 +175,9 @@ void SharePlugin::receivePacket(const NetworkPacket &np)
 
             if (defaultApp == QLatin1String("org.kde.kate") || defaultApp == QLatin1String("org.kde.kwrite")) {
                 QProcess *proc = new QProcess();
+#ifdef Q_OS_UNIX
+                proc->setUnixProcessParameters(QProcess::UnixProcessFlag::CloseFileDescriptors);
+#endif
                 connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
                 if (const QString token = notif->xdgActivationToken(); !token.isEmpty()) {
                     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
@@ -185,9 +189,13 @@ void SharePlugin::receivePacket(const NetworkPacket &np)
                 proc->closeWriteChannel();
             } else {
                 QTemporaryFile tmpFile;
-                tmpFile.setFileTemplate(QStringLiteral("kdeconnect-XXXXXX.txt"));
+                QString tmpFilename = QStringLiteral("kdeconnect-XXXXXX.txt");
+                tmpFile.setFileTemplate(tmpFilename);
                 tmpFile.setAutoRemove(false);
-                tmpFile.open();
+                if (!tmpFile.open()) {
+                    qWarning() << "Couldn't open temp file:" << tmpFilename;
+                    return;
+                }
                 tmpFile.write(text.toUtf8());
                 tmpFile.close();
 
@@ -199,25 +207,26 @@ void SharePlugin::receivePacket(const NetworkPacket &np)
             }
         };
 
-        auto openUrl = [this, url, notif] {
-            auto *job = new KIO::OpenUrlJob(url);
-            job->setStartupId(notif->xdgActivationToken().toUtf8());
-            job->start();
-            Q_EMIT shareReceived(url.toString());
-        };
-
         KNotificationAction *textEditorAction = notif->addAction(i18nc("@action:button Edit text with default text editor", "Open in Text Editor"));
         connect(textEditorAction, &KNotificationAction::activated, this, openTextEditor);
 
-        if (url.isValid() && (url.scheme() == QStringLiteral("http") || url.scheme() == QStringLiteral("https"))) {
+        if (isWebUrl(url)) {
             KNotificationAction *openLinkAction = notif->addAction(i18nc("@action:button Open URL with default app", "Open Link"));
-            connect(openLinkAction, &KNotificationAction::activated, this, openUrl);
+            connect(openLinkAction, &KNotificationAction::activated, this, [this, url, notif] {
+                auto *job = new KIO::OpenUrlJob(url);
+                job->setStartupId(notif->xdgActivationToken().toUtf8());
+                job->start();
+                Q_EMIT shareReceived(url.toString());
+            });
         }
         notif->sendEvent();
 
     } else if (np.has(QStringLiteral("url"))) {
         QUrl url = QUrl::fromEncoded(np.get<QByteArray>(QStringLiteral("url")));
-        QDesktopServices::openUrl(url);
+        if (isWebUrl(url)) {
+            auto *job = new KIO::OpenUrlJob(url);
+            job->start();
+        }
         Q_EMIT shareReceived(url.toString());
     } else {
         qCDebug(KDECONNECT_PLUGIN_SHARE) << "Error: Nothing attached!";

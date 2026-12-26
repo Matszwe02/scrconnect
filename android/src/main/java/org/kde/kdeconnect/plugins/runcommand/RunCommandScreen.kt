@@ -18,13 +18,10 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,8 +57,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.kde.kdeconnect.Device
+import org.kde.kdeconnect.ui.compose.KdeDropdownMenuItem
+import org.kde.kdeconnect.ui.compose.KdeOverflowMenu
 import org.kde.kdeconnect.ui.compose.KdeTheme
 import org.kde.kdeconnect.ui.compose.KdeTopAppBar
 import org.kde.kdeconnect.ui.compose.components.DeviceDisconnectedOverlay
@@ -71,10 +68,13 @@ import kotlin.time.Duration.Companion.seconds
 @Composable
 fun RunCommandScreen(
     plugin: RunCommandPlugin,
-    device: Device,
-    commandList: SnapshotStateList<CommandEntry>,
+    deviceName: String,
+    isReachable: Boolean,
+    canShowOutput: Boolean,
+    commandList: SnapshotStateList<CommandInfo>,
     onBackPressedDispatcher: OnBackPressedDispatcher,
-    onCopyUrlToClipboard: (CommandEntry) -> Unit,
+    onCopyUrlToClipboard: (CommandInfo) -> Unit,
+    onAddToHomeScreen: ((CommandInfo) -> Unit)?,
     onUpdate: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
@@ -96,17 +96,14 @@ fun RunCommandScreen(
         }
     }
 
-    val isReachable by device.isReachableFlow.collectAsStateWithLifecycle()
-
-    val showOutputCard = commandList.isNotEmpty() &&
-        device.canSendPacketType(RunCommandPlugin.PACKET_TYPE_RUNCOMMAND_OUTPUT)
+    val showOutputCard = canShowOutput && commandList.isNotEmpty()
 
     KdeTheme(context) {
         Scaffold(
             modifier = Modifier.safeDrawingPadding(),
             topBar = {
                 RunCommandAppBar(
-                    subTitle = device.name,
+                    subTitle = deviceName,
                     onBackPressedDispatcher = onBackPressedDispatcher,
                     showClearOutput = showOutputCard,
                     onClearOutput = { plugin.clearOutput() },
@@ -218,13 +215,16 @@ fun RunCommandScreen(
                                     expanded = menuExpanded,
                                     onDismissRequest = { menuExpanded = false },
                                 ) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.copy_url_to_clipboard)) },
-                                        onClick = {
+                                    KdeDropdownMenuItem(stringResource(R.string.copy_url_to_clipboard)) {
+                                        menuExpanded = false
+                                        onCopyUrlToClipboard(command)
+                                    }
+                                    if (onAddToHomeScreen != null) {
+                                        KdeDropdownMenuItem(stringResource(R.string.add_to_home_screen)) {
                                             menuExpanded = false
-                                            onCopyUrlToClipboard(command)
-                                        },
-                                    )
+                                            onAddToHomeScreen(command)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -242,11 +242,11 @@ fun RunCommandScreen(
                     if (!plugin.canAddCommand()) {
                         text += "\n" + stringResource(R.string.addcommand_explanation2)
                     }
-                    Text(text)
+                    Text(text, textAlign = TextAlign.Center)
                 }
             }
 
-            DeviceDisconnectedOverlay(device, Modifier.padding(it))
+            DeviceDisconnectedOverlay(isReachable, Modifier.padding(it))
         }
     }
 }
@@ -361,21 +361,11 @@ fun RunCommandAppBar(
         navIconDescription = stringResource(androidx.appcompat.R.string.abc_action_bar_up_description),
         actions = {
             if (showClearOutput) {
-                var menuExpanded by remember { mutableStateOf(false) }
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Default.MoreVert, stringResource(R.string.extra_options))
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.runcommand_clear_output)) },
-                        onClick = {
-                            menuExpanded = false
-                            onClearOutput()
-                        },
-                    )
+                KdeOverflowMenu { dismiss ->
+                    KdeDropdownMenuItem(stringResource(R.string.runcommand_clear_output)) {
+                        dismiss()
+                        onClearOutput()
+                    }
                 }
             }
         },

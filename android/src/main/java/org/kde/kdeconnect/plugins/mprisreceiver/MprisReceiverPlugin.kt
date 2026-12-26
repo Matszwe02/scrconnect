@@ -24,7 +24,6 @@ import org.kde.kdeconnect.plugins.notifications.NotificationReceiver
 import org.kde.kdeconnect.ui.StartActivityAlertDialogFragment
 import org.kde.kdeconnect_tp.R
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.collections.MutableList
 
 @LoadablePlugin
 class MprisReceiverPlugin : Plugin() {
@@ -78,7 +77,7 @@ class MprisReceiverPlugin : Plugin() {
             ?: return false
 
         val artUrl = np.getString("albumArtUrl", "")
-        if (!artUrl.isEmpty()) {
+        if (artUrl.isNotEmpty()) {
             // run it on a different thread to avoid blocking
             ThreadHelper.runOnNewThread { sendAlbumArt(player, artUrl) }
             return true
@@ -109,6 +108,8 @@ class MprisReceiverPlugin : Plugin() {
                 "PlayPause" -> player.playPause()
                 "Next" -> player.next()
                 "Previous" -> player.previous()
+                "FastForward" -> player.fastForward()
+                "Rewind" -> player.rewind()
                 "Stop" -> player.stop()
             }
         }
@@ -134,9 +135,9 @@ class MprisReceiverPlugin : Plugin() {
 
     private fun createPlayer(controller: MediaController) {
         // Skip the media session we created ourselves as KDE Connect
-        if (controller.getPackageName() == context.packageName) return
+        if (controller.packageName == context.packageName) return
 
-        val playerName = appNameLookup(context, controller.getPackageName())
+        val playerName = appNameLookup(context, controller.packageName)
         val player = MprisReceiverPlayer(controller, playerName, ::sendMetadata)
         // Release the player we replace, if any, so its callback doesn't stay registered
         players.put(player.name, player)?.release()
@@ -192,7 +193,10 @@ class MprisReceiverPlugin : Plugin() {
         np["canPause"] = player.canPause()
         np["canGoPrevious"] = player.canGoPrevious()
         np["canGoNext"] = player.canGoNext()
+        np["canFastForward"] = player.canFastForward()
+        np["canRewind"] = player.canRewind()
         np["canSeek"] = player.canSeek()
+        np["rate"] = player.playbackRate()
         np["volume"] = player.volume
         np["albumArtUrl"] = player.art?.url ?: ""
         device.sendPacket(np)

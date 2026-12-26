@@ -331,6 +331,7 @@ void MprisControlPlugin::sendPlayerList()
     NetworkPacket np(PACKET_TYPE_MPRIS);
 
     np.set(QStringLiteral("playerList"), playerList.keys() + QStringList(DEFAULT_PLAYER));
+    np.set(QStringLiteral("fallbackPlayer"), DEFAULT_PLAYER);
     np.set(QStringLiteral("supportAlbumArtPayload"), true);
 
     sendPacket(np);
@@ -441,10 +442,6 @@ void MprisControlPlugin::handleDefaultPlayer(const NetworkPacket &np)
 
 void MprisControlPlugin::receivePacket(const NetworkPacket &np)
 {
-    if (np.has(QStringLiteral("playerList"))) {
-        return; // Whoever sent this is an mpris client and not an mpris control!
-    }
-
     // Send the player list
     const QString name = np.get<QString>(QStringLiteral("player"));
 

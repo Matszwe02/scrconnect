@@ -6,7 +6,6 @@
  */
 package org.kde.kdeconnect.helpers
 
-import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.ContactsContract
@@ -14,8 +13,8 @@ import android.provider.ContactsContract.PhoneLookup
 import android.util.Base64
 import android.util.Base64OutputStream
 import android.util.Log
-import java.io.ByteArrayOutputStream
 import androidx.core.net.toUri
+import java.io.ByteArrayOutputStream
 
 /**
  * Helper object for contacts-related operations.
@@ -63,7 +62,7 @@ object ContactsHelper {
                     return PhoneNumberLookupResult(name, photoId)
                 }
             }
-        } catch (ignore: Exception) {
+        } catch (_: Exception) {
         }
         return PhoneNumberLookupResult()
     }
@@ -103,10 +102,11 @@ object ContactsHelper {
      *
      * @param context [android.content.Context] running the request.
      * @param ids collection of uIDs to look up.
-     * @return map of uIDs to the corresponding VCard.
+     * @return lazy sequence of uIDs paired with the corresponding VCard. Each VCard is only read
+     * when the sequence reaches it, so callers that consume it one by one never hold every VCard in memory.
      */
-    private fun getVCardsSlow(context: Context, ids: Collection<uID>): Map<uID, VCardBuilder> {
-        return ids.mapNotNull { id ->
+    private fun getVCardsSlow(context: Context, ids: Collection<uID>): Sequence<Pair<uID, VCardBuilder>> {
+        return ids.asSequence().mapNotNull { id ->
             val lookupKey = id.toString()
             val vcardURI =
                 Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_VCARD_URI, lookupKey)
@@ -117,13 +117,22 @@ object ContactsHelper {
                         Log.w("Contacts", "ContentResolver did not give us a stream for the VCard for uID $id")
                         return@mapNotNull null
                     }
-                    id to VCardBuilder(input.bufferedReader().readText())
+                    val vcard = StringBuilder()
+                    input.reader().use { reader ->
+                        val buffer = CharArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            val read = reader.read(buffer)
+                            if (read < 0) break
+                            vcard.appendRange(buffer, 0, read)
+                        }
+                    }
+                    id to VCardBuilder(vcard)
                 }
             } catch (e: Exception) {
                 Log.e("Contacts", "Exception while fetching vcards", e)
                 null
             }
-        }.toMap()
+        }
     }
 
     /**
@@ -131,9 +140,9 @@ object ContactsHelper {
      *
      * @param context [android.content.Context] running the request.
      * @param ids collection of raw contact IDs to look up.
-     * @return map of raw contact IDs to the corresponding VCard.
+     * @return lazy sequence of raw contact IDs paired with the corresponding VCard.
      */
-    fun getVCardsForContactIDs(context: Context, ids: Collection<uID>): Map<uID, VCardBuilder> {
+    fun getVCardsForContactIDs(context: Context, ids: Collection<uID>): Sequence<Pair<uID, VCardBuilder>> {
         return getVCardsSlow(context, ids)
     }
 
@@ -144,106 +153,19 @@ object ContactsHelper {
      * @return map of contact uID to last-modified timestamp.
      */
     fun getAllContactTimestamps(context: Context): Map<uID, Long> {
-        val projection =
-            arrayOf(uID.COLUMN, ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP)
-
-        val databaseValues = accessContactsDatabase(context, projection, null, null, null)
-
-        val timestamps: Map<uID, Long> = databaseValues.keys.associateWith { contactId ->
-            val data = databaseValues[contactId]!!
-            data[ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP]!!.toLong()
-        }
-
-        return timestamps
-    }
-
-    /**
-     * Get the last-modified timestamp for the specified contact.
-     *
-     * @param context [android.content.Context] running the request.
-     * @param contactID contact uID to read.
-     * @throws ContactNotFoundException if the given ID for some reason does not match a contact.
-     * @return last-modified timestamp of the contact.
-     */
-    @Throws(ContactNotFoundException::class)
-    fun getContactTimestamp(context: Context, contactID: uID): Long {
-        val projection =
-            arrayOf(uID.COLUMN, ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP)
-        val selection = uID.COLUMN + " = ?"
-        val selectionArgs = arrayOf(contactID.toString())
-
-        val databaseValue =
-            accessContactsDatabase(context, projection, selection, selectionArgs, null)
-
-        if (databaseValue.isEmpty()) {
-            throw ContactNotFoundException("Querying for contact with id $contactID returned no results.")
-        }
-
-        if (databaseValue.size != 1) {
-            Log.w(
-                TAG,
-                "Received an improper number of return values from the database in getContactTimestamp: ${databaseValue.size}"
-            )
-        }
-
-        val timestamp =
-            databaseValue[contactID]!![ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP]!!.toLong()
-
-        return timestamp
-    }
-
-    /**
-     * Return a mapping of contact IDs to a map of the requested data from the Contacts database.
-     *
-     * @param context [android.content.Context] running the request.
-     * @param projection list of column names to extract, defined in [ContactsContract.Contacts], must contain [uID.COLUMN].
-     * @param selection parameterizable filter to use with the [ContentResolver] query.
-     * @param selectionArgs parameters for selection.
-     * @param sortOrder sort order to request from the [ContentResolver] query.
-     * @return map of contact uIDs to desired values, which are a mapping of column names to the data contained there.
-     */
-    private fun accessContactsDatabase(
-        context: Context,
-        projection: Array<String>,
-        selection: String?,
-        selectionArgs: Array<String>?,
-        sortOrder: String?
-    ): Map<uID, Map<String, String>> {
-        val contactsUri = ContactsContract.Contacts.CONTENT_URI
-
-        val toReturn = HashMap<uID, Map<String, String>>()
-
-        context.contentResolver.query(
-            contactsUri,
-            projection,
-            selection,
-            selectionArgs,
-            sortOrder
-        ).use { contactsCursor ->
-            if (contactsCursor != null && contactsCursor.moveToFirst()) {
-                do {
-                    val requestedData: MutableMap<String, String> = HashMap()
-
-                    val uIDIndex = contactsCursor.getColumnIndexOrThrow(uID.COLUMN)
-                    val uID = uID(contactsCursor.getString(uIDIndex)!!)
-
-                    // For each column, collect the data from that column
-                    for (column in projection) {
-                        val index = contactsCursor.getColumnIndex(column)
-                        if (index == -1) {
-                            // This contact didn't have the requested column? Something is very wrong.
-                            // If you are experiencing this, please open a bug report indicating how you got here
-                            Log.e(TAG, "Got a contact which does not have a requested column")
-                            continue
-                        }
-                        // Since we might be getting various kinds of data, Object is the best we can do
-                        val data = contactsCursor.getString(index)
-
-                        requestedData[column] = data
-                    }
-
-                    toReturn[uID] = requestedData
-                } while (contactsCursor.moveToNext())
+        val projection = arrayOf(uID.COLUMN, ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP)
+        val toReturn = HashMap<uID, Long>()
+        context.contentResolver.query(ContactsContract.Contacts.CONTENT_URI, projection, null, null, null)?.use { cursor ->
+            val uIDIndex = cursor.getColumnIndexOrThrow(uID.COLUMN)
+            val timestampIndex = cursor.getColumnIndexOrThrow(ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP)
+            while (cursor.moveToNext()) {
+                val lookupKey: String? = cursor.getString(uIDIndex)
+                if (lookupKey == null) {
+                    Log.w(TAG, "Got a contact without a lookup key, skipping it")
+                    continue
+                }
+                val timestamp = if (cursor.isNull(timestampIndex)) 0L else cursor.getLong(timestampIndex)
+                toReturn[uID(lookupKey)] = timestamp
             }
         }
         return toReturn
@@ -257,14 +179,17 @@ object ContactsHelper {
      * The main similarity is the usage of .toString() to produce the finalized VCard and the
      * usage of .appendLine(String, String) to add stuff to the vcard.
      *
-     * @param vcard the vcard to build upon.
+     * @param vcardBody the vcard to build upon. It is taken over (and modified) rather than copied,
+     * so the caller must not use it afterwards.
      */
-    class VCardBuilder internal constructor(vcard: String) {
-        private val vcardBody: StringBuilder = StringBuilder(
-            // Remove the end tag. We will add it back on in .toString()
+    class VCardBuilder internal constructor(private val vcardBody: StringBuilder) {
+        init {
+            // Remove the end tag in place. We will add it back on in .toString()
             // Throws if VCARD_END is missing, so a malformed vcard fails closed rather than being silently accepted.
-            vcard.substring(0, vcard.indexOf(VCARD_END))
-        )
+            val endIndex = vcardBody.indexOf(VCARD_END)
+            require(endIndex >= 0) { "VCard is missing $VCARD_END" }
+            vcardBody.setLength(endIndex)
+        }
 
         /**
          * Appends one line with a given property name and value.
@@ -290,7 +215,13 @@ object ContactsHelper {
          *
          * @return the VCard in standard VCard format.
          */
-        override fun toString(): String = vcardBody.toString() + VCARD_END
+        override fun toString(): String {
+            // Temporarily append the end tag so the final String is produced with a single copy,
+            // instead of copying the body and then copying it again to concatenate VCARD_END.
+            val bodyLength = vcardBody.length
+            vcardBody.append(VCARD_END)
+            return vcardBody.toString().also { vcardBody.setLength(bodyLength) }
+        }
 
         companion object {
             const val VCARD_END: String = "END:VCARD" // Written to terminate the vcard
@@ -323,14 +254,5 @@ object ContactsHelper {
              */
             const val COLUMN: String = ContactsContract.Contacts.LOOKUP_KEY
         }
-    }
-
-    /**
-     * Exception to indicate that a specified contact was not found.
-     */
-    class ContactNotFoundException : Exception {
-        constructor(contactId: uID) : super("Unable to find contact with ID $contactId")
-
-        constructor(message: String?) : super(message)
     }
 }

@@ -27,6 +27,7 @@ import android.service.notification.StatusBarNotification
 import android.text.TextUtils
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.getSystemService
 import androidx.core.graphics.createBitmap
 import androidx.fragment.app.DialogFragment
 import kotlinx.serialization.json.JsonArray
@@ -46,6 +47,7 @@ import org.kde.kdeconnect_tp.R
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 @LoadablePlugin
 class NotificationsPlugin : Plugin(), NotificationReceiver.NotificationListener {
@@ -56,7 +58,10 @@ class NotificationsPlugin : Plugin(), NotificationReceiver.NotificationListener 
     private val postedNotifications = HashSet<String>()
     private val pendingIntents = HashMap<String, RepliableNotification>()
     private val pendingActions = mutableMapOf<String, MutableList<Notification.Action>>()
+    @Volatile
     private var serviceReady = false
+    // Set when the remote asked for the current notifications before the listener service was ready
+    private val pendingRequest = AtomicBoolean(false)
     private lateinit var keyguardManager: KeyguardManager
     private lateinit var mainHandler: Handler
     private val postedNotificationsLock = Any()
@@ -79,7 +84,7 @@ class NotificationsPlugin : Plugin(), NotificationReceiver.NotificationListener 
 
     override fun onCreate() {
         appDatabase = AppDatabase.getInstance(context)
-        keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        keyguardManager = context.getSystemService<KeyguardManager>()!!
         mainHandler = Handler(Looper.getMainLooper())
         NotificationReceiver.RunCommand(context) { service ->
             service.addListener(this@NotificationsPlugin)
@@ -104,8 +109,11 @@ class NotificationsPlugin : Plugin(), NotificationReceiver.NotificationListener 
 
     override fun onListenerConnected(service: NotificationReceiver) {
         serviceReady = true
-        NotificationReceiver.RunCommand(context) { service ->
-            this.sendCurrentNotifications(service)
+        // Current notifications are only sent in response to a request from the remote device
+        if (pendingRequest.getAndSet(false)) {
+            NotificationReceiver.RunCommand(context) { service ->
+                this.sendCurrentNotifications(service)
+            }
         }
     }
 
@@ -159,13 +167,14 @@ class NotificationsPlugin : Plugin(), NotificationReceiver.NotificationListener 
                 }
                 sendNotification(statusBarNotification, silent)
             })
-            delayedNotification.obj = key
+            delayedNotification.obj = key.intern()
             mainHandler.sendMessageDelayed(delayedNotification, NOTIFICATION_SYNC_DELAY_MS)
         }
     }
 
     private fun cancelDelayedNotification(key: String) {
-        mainHandler.removeCallbacksAndMessages(key)
+        // Handler matches tokens by identity and every StatusBarNotification brings a new key String, so intern it
+        mainHandler.removeCallbacksAndMessages(key.intern())
     }
 
     // silent is true for notifications that shouldn't alert the user on the other end, eg: preexisting notifications
@@ -368,6 +377,10 @@ class NotificationsPlugin : Plugin(), NotificationReceiver.NotificationListener 
                 val title = action.title
                     ?: continue
 
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && action.actionIntent?.isActivity == true) {
+                    continue
+                }
+
                 // Check whether it is a reply action. We have special treatment for them
                 if (action.remoteInputs?.isNotEmpty() == true) {
                     continue
@@ -407,7 +420,7 @@ class NotificationsPlugin : Plugin(), NotificationReceiver.NotificationListener 
             createBitmap(drawable.intrinsicWidth, drawable.intrinsicHeight)
         }
         val canvas = Canvas(res)
-        drawable.setBounds(0, 0, res.getWidth(), res.getHeight())
+        drawable.setBounds(0, 0, res.width, res.height)
         drawable.draw(canvas)
         return res
     }
@@ -494,7 +507,7 @@ class NotificationsPlugin : Plugin(), NotificationReceiver.NotificationListener 
             return
         }
         val notifications = try {
-            service.getActiveNotifications()
+            service.activeNotifications
         } catch (_: SecurityException) {
             return
         }
@@ -520,7 +533,9 @@ class NotificationsPlugin : Plugin(), NotificationReceiver.NotificationListener 
                 }
             }
         } else if (np.getBoolean("request")) {
-            if (serviceReady) {
+            // Set the flag first so that either this or onListenerConnected sends, never neither
+            pendingRequest.set(true)
+            if (serviceReady && pendingRequest.getAndSet(false)) {
                 NotificationReceiver.RunCommand(context) { service ->
                     this.sendCurrentNotifications(service)
                 }

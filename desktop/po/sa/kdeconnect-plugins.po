@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kdeconnect-kde\n"
 "Report-Msgid-Bugs-To: https://bugs.kde.org\n"
-"POT-Creation-Date: 2026-10-26 02:58+0000\n"
+"POT-Creation-Date: 2026-10-30 00:53+0000\n"
 "PO-Revision-Date: 2024-12-20 21:51+0530\n"
 "Last-Translator: kali <skkalwar999@gmail.com>\n"
 "Language-Team: Sanskrit <kde-i18n-doc@kde.org>\n"
@@ -19,13 +19,13 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n>2);\n"
 "X-Generator: Lokalize 24.08.2\n"
 
-#: battery/batteryplugin.cpp:150
+#: battery/batteryplugin.cpp:106
 #, kde-format
 msgctxt "device name: low battery"
 msgid "%1: Low Battery"
 msgstr "%1: न्यून बैटरी"
 
-#: battery/batteryplugin.cpp:151
+#: battery/batteryplugin.cpp:107
 #, kde-format
 msgid "Battery at %1%"
 msgstr "बैटरी %1% ."
@@ -102,6 +102,7 @@ msgstr "दूरस्थ ताला सफल"
 msgid "Remote lock failed"
 msgstr "दूरस्थं ताला विफलम् अभवत्"
 
+#: mpriscontrol/mpriscontrolplugin-macos.mm:23
 #: mpriscontrol/mpriscontrolplugin-win.cpp:30
 #, kde-format
 msgctxt ""
@@ -202,126 +203,126 @@ msgstr ""
 msgid "Add Command…"
 msgstr "आदेश"
 
-#: runcommand/kdeconnect_runcommand_config.qml:54
+#: runcommand/kdeconnect_runcommand_config.qml:65
 #, kde-format
 msgid "Edit"
 msgstr ""
 
-#: runcommand/kdeconnect_runcommand_config.qml:64
+#: runcommand/kdeconnect_runcommand_config.qml:78
 #, kde-format
 msgid "Delete"
 msgstr ""
 
-#: runcommand/kdeconnect_runcommand_config.qml:76
+#: runcommand/kdeconnect_runcommand_config.qml:93
 #, kde-format
 msgctxt "@info"
 msgid "No commands configured"
 msgstr ""
 
-#: runcommand/kdeconnect_runcommand_config.qml:77
+#: runcommand/kdeconnect_runcommand_config.qml:94
 #, kde-format
 msgctxt "@info"
 msgid "Add commands to run them remotely from other devices"
 msgstr ""
 
-#: runcommand/kdeconnect_runcommand_config.qml:83
+#: runcommand/kdeconnect_runcommand_config.qml:100
 #, fuzzy, kde-format
 #| msgid "Command"
 msgctxt "@title:window"
 msgid "Add Command"
 msgstr "आदेश"
 
-#: runcommand/kdeconnect_runcommand_config.qml:89
+#: runcommand/kdeconnect_runcommand_config.qml:106
 #, kde-format
 msgctxt "@action:button"
 msgid "Add"
 msgstr ""
 
-#: runcommand/kdeconnect_runcommand_config.qml:96
+#: runcommand/kdeconnect_runcommand_config.qml:113
 #, fuzzy, kde-format
 #| msgid "Command"
 msgctxt "@action:button accessible"
 msgid "Add command"
 msgstr "आदेश"
 
-#: runcommand/kdeconnect_runcommand_config.qml:105
-#: runcommand/kdeconnect_runcommand_config.qml:183
+#: runcommand/kdeconnect_runcommand_config.qml:122
+#: runcommand/kdeconnect_runcommand_config.qml:200
 #, fuzzy, kde-format
 #| msgid "Name"
 msgid "Name:"
 msgstr "नामः"
 
-#: runcommand/kdeconnect_runcommand_config.qml:109
-#: runcommand/kdeconnect_runcommand_config.qml:187
+#: runcommand/kdeconnect_runcommand_config.qml:126
+#: runcommand/kdeconnect_runcommand_config.qml:204
 #, fuzzy, kde-format
 #| msgid "Command"
 msgid "Command:"
 msgstr "आदेश"
 
-#: runcommand/kdeconnect_runcommand_config.qml:113
+#: runcommand/kdeconnect_runcommand_config.qml:130
 #, fuzzy, kde-format
 #| msgid "Sample commands"
 msgid "Sample commands:"
 msgstr "नमूना आदेशाः"
 
-#: runcommand/kdeconnect_runcommand_config.qml:131
-#: runcommand/kdeconnect_runcommand_config.qml:142
+#: runcommand/kdeconnect_runcommand_config.qml:148
+#: runcommand/kdeconnect_runcommand_config.qml:159
 #, fuzzy, kde-format
 #| msgid "Suspend"
 msgctxt "Sample command"
 msgid "Suspend"
 msgstr "निलम्बनम्"
 
-#: runcommand/kdeconnect_runcommand_config.qml:135
-#: runcommand/kdeconnect_runcommand_config.qml:150
+#: runcommand/kdeconnect_runcommand_config.qml:152
+#: runcommand/kdeconnect_runcommand_config.qml:167
 #, fuzzy, kde-format
 #| msgid "Lock Screen"
 msgctxt "Sample command"
 msgid "Lock Screen"
 msgstr "लॉक स्क्रीन"
 
-#: runcommand/kdeconnect_runcommand_config.qml:146
+#: runcommand/kdeconnect_runcommand_config.qml:163
 #, fuzzy, kde-format
 #| msgid "Maximum Brightness"
 msgctxt "Sample command"
 msgid "Maximum Brightness"
 msgstr "अधिकतम प्रकाशता"
 
-#: runcommand/kdeconnect_runcommand_config.qml:154
+#: runcommand/kdeconnect_runcommand_config.qml:171
 #, fuzzy, kde-format
 #| msgid "Unlock Screen"
 msgctxt "Sample command"
 msgid "Unlock Screen"
 msgstr "स्क्रीन अनलॉक करें"
 
-#: runcommand/kdeconnect_runcommand_config.qml:158
+#: runcommand/kdeconnect_runcommand_config.qml:175
 #, fuzzy, kde-format
 #| msgid "Close All Vaults"
 msgctxt "Sample command"
 msgid "Close All Vaults"
 msgstr "सर्वाणि तिजोरियाणि बन्दं कुर्वन्तु"
 
-#: runcommand/kdeconnect_runcommand_config.qml:162
+#: runcommand/kdeconnect_runcommand_config.qml:179
 #, fuzzy, kde-format
 #| msgid "Forcefully Close All Vaults"
 msgctxt "Sample command"
 msgid "Forcefully Close All Vaults"
 msgstr "बलात् सर्वाणि तिजोरियाणि बन्दं कुर्वन्तु"
 
-#: runcommand/kdeconnect_runcommand_config.qml:175
+#: runcommand/kdeconnect_runcommand_config.qml:192
 #, fuzzy, kde-format
 #| msgid "Command"
 msgctxt "@title:window"
 msgid "Edit Command"
 msgstr "आदेश"
 
-#: runcommand/kdeconnect_runcommand_config.qml:192
+#: runcommand/kdeconnect_runcommand_config.qml:209
 #, kde-format
 msgctxt "@action:button"
 msgid "Confirm"
 msgstr ""
 
-#: runcommand/kdeconnect_runcommand_config.qml:199
+#: runcommand/kdeconnect_runcommand_config.qml:216
 #, kde-format
 msgctxt "@action:button accessible"
 msgid "Confirm"
@@ -385,47 +386,47 @@ msgstr ""
 "काः सूचनाः न प्रेषणीयाः इति परिभाषितं नियमितव्यञ्जनम्।\n"
 "एतत् प्रतिरूपं सारांशस्य उपरि, यदि उपरि चयनितं तर्हि सूचनानां निकायस्य कृते प्रयुक्तं भवति ।"
 
-#: sftp/mounter.cpp:141
+#: sftp/mounter.cpp:153
 #, kde-format
 msgid "Failed to start sshfs"
 msgstr "sshfs आरभ्यतुं असफलम्"
 
-#: sftp/mounter.cpp:145
+#: sftp/mounter.cpp:157
 #, kde-format
 msgid "sshfs process crashed"
 msgstr "sshfs प्रक्रिया दुर्घटना अभवत्"
 
-#: sftp/mounter.cpp:149
+#: sftp/mounter.cpp:161
 #, kde-format
 msgid "Unknown error in sshfs"
 msgstr "sshfs इत्यत्र अज्ञातदोषः"
 
-#: sftp/mounter.cpp:160
+#: sftp/mounter.cpp:172
 #, kde-format
 msgid "Error when accessing filesystem. sshfs finished with exit code %0"
 msgstr "सञ्चिकातन्त्रं अभिगत्य त्रुटिः । sshfs %0 निर्गमनसङ्केतेन समाप्तम्"
 
-#: sftp/mounter.cpp:169
+#: sftp/mounter.cpp:181
 #, kde-format
 msgid "Failed to mount filesystem: device not responding"
 msgstr "सञ्चिकातन्त्रं माउण्ट् कर्तुं असफलम्: यन्त्रं प्रतिक्रियां न ददाति"
 
-#: sftp/sftpplugin-win.cpp:93
+#: sftp/sftpplugin-win.cpp:97
 #, kde-format
 msgid "KDE Connect"
 msgstr "KDE Connect इति"
 
-#: sftp/sftpplugin-win.cpp:94
+#: sftp/sftpplugin-win.cpp:98
 #, kde-format
 msgid "Cannot handle SFTP protocol. Apologies for the inconvenience"
 msgstr "SFTP प्रोटोकॉलं सम्भालितुं न शक्नोति। असुविधायाः कृते क्षमायाचना"
 
-#: sftp/sftpplugin.cpp:174
+#: sftp/sftpplugin.cpp:181
 #, kde-format
 msgid "All files"
 msgstr "सर्वाणि सञ्चिकानि"
 
-#: sftp/sftpplugin.cpp:175
+#: sftp/sftpplugin.cpp:182
 #, kde-format
 msgid "Camera pictures"
 msgstr "कॅमेरा चित्र"
@@ -442,35 +443,43 @@ msgstr "सञ्चिकाः अत्र रक्षन्तु :"
 msgid "%1 in the path will be replaced with the specific device name"
 msgstr "मार्गे &percnt;1 इति विशिष्टयन्त्रनाम्ना प्रतिस्थापितं भविष्यति ।"
 
-#: share/shareplugin.cpp:169
+#: share/shareplugin.cpp:162
+#, fuzzy, kde-format
+#| msgctxt "@info Some piece of text was received from a connected device"
+#| msgid "Shared text from %1 copied to clipboard"
+msgctxt "@info Some piece of text was received from a connected device"
+msgid "Shared text copied to clipboard"
+msgstr "%1 तः साझाः पाठः क्लिप्बोर्ड् प्रति प्रतिलिखितः"
+
+#: share/shareplugin.cpp:166
 #, kde-format
 msgctxt "@info Some piece of text was received from a connected device"
 msgid "Shared text from %1 copied to clipboard"
 msgstr "%1 तः साझाः पाठः क्लिप्बोर्ड् प्रति प्रतिलिखितः"
 
-#: share/shareplugin.cpp:209
+#: share/shareplugin.cpp:210
 #, kde-format
 msgctxt "@action:button Edit text with default text editor"
 msgid "Open in Text Editor"
 msgstr "Text Editor इत्यत्र उद्घाटयन्तु"
 
-#: share/shareplugin.cpp:213
+#: share/shareplugin.cpp:214
 #, kde-format
 msgctxt "@action:button Open URL with default app"
 msgid "Open Link"
 msgstr "लिङ्कं उद्घाटयतु"
 
-#: share/shareplugin.cpp:254 share/shareplugin.cpp:259
+#: share/shareplugin.cpp:263 share/shareplugin.cpp:268
 #, kde-format
 msgid "Could not share file"
 msgstr "सञ्चिकां साझां कर्तुं न शक्तवान्"
 
-#: share/shareplugin.cpp:254
+#: share/shareplugin.cpp:263
 #, kde-format
 msgid "%1 does not exist"
 msgstr "%1 नास्ति"
 
-#: share/shareplugin.cpp:259
+#: share/shareplugin.cpp:268
 #, kde-format
 msgid "Permission denied: %1"
 msgstr ""

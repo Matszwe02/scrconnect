@@ -1,9 +1,6 @@
 package org.kde.kdeconnect.plugins.connectivityreport
 
-import android.app.Application
 import android.content.Context
-import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -17,14 +14,13 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.kde.kdeconnect.Device
+import org.kde.kdeconnect.MockContext
 import org.kde.kdeconnect.NetworkPacket
 
-@RunWith(AndroidJUnit4::class)
 class ConnectivityReportPluginTest {
 
     private lateinit var plugin: ConnectivityReportPlugin
@@ -34,8 +30,7 @@ class ConnectivityReportPluginTest {
 
     @Before
     fun setup() {
-        context = ApplicationProvider.getApplicationContext<Application>()
-
+        context = MockContext.create()
         device = mockk {
             val packetSlot = slot<NetworkPacket>()
             every { sendPacket(capture(packetSlot)) } answers {
@@ -44,8 +39,8 @@ class ConnectivityReportPluginTest {
             every { onPluginsChanged() } returns Unit
         }
 
-        plugin = ConnectivityReportPlugin().apply {
-            setContext(context, device)
+        plugin = ConnectivityReportPlugin().also {
+            it.setContext(context, device)
         }
     }
 
@@ -58,17 +53,16 @@ class ConnectivityReportPluginTest {
     // LOCAL -> REMOTE
 
     @Test
-    fun testDoesNotSendPacketWhenStatesEmpty() {
+    fun testSendsEmptyReportWhenStatesEmpty() {
         plugin.listener.statesChanged(emptyMap())
-        assertNull(packet)
+
+        val signalStrengths = checkNotNull(packet).getJsonObject("signalStrengths")!!
+        assertTrue(signalStrengths.isEmpty())
     }
 
     @Test
     fun testSendsConnectivityStateSingle() {
-        val subState = mockk<ConnectivityListener.SubscriptionState> {
-            every { networkType } returns "4G"
-            every { signalStrength } returns 3
-        }
+        val subState = ConnectivityListener.SubscriptionState(signalStrength = 3, networkType = "4G")
 
         plugin.listener.statesChanged(mapOf(6 to subState))
 
@@ -80,18 +74,18 @@ class ConnectivityReportPluginTest {
         val subInfo = signalStrengths.getValue("6").jsonObject
         assertEquals("4G", subInfo.getValue("networkType").jsonPrimitive.content)
         assertEquals(3, subInfo.getValue("signalStrength").jsonPrimitive.int)
+        assertFalse(subInfo.containsKey("name"))
+        assertFalse(subInfo.containsKey("slot"))
     }
 
     @Test
     fun testSendsConnectivityStateMultiple() {
-        val subState1 = mockk<ConnectivityListener.SubscriptionState> {
-            every { networkType } returns "5G"
-            every { signalStrength } returns 4
-        }
-        val subState2 = mockk<ConnectivityListener.SubscriptionState> {
-            every { networkType } returns "HSPA"
-            every { signalStrength } returns 2
-        }
+        val subState1 = ConnectivityListener.SubscriptionState(
+            signalStrength = 4, networkType = "5G", name = "Vodafone", slot = 1
+        )
+        val subState2 = ConnectivityListener.SubscriptionState(
+            signalStrength = 2, networkType = "HSPA", name = "Telekom", slot = 2
+        )
 
         plugin.listener.statesChanged(mapOf(6 to subState1, 17 to subState2))
 
@@ -103,9 +97,36 @@ class ConnectivityReportPluginTest {
 
         assertEquals("5G", subInfo1.getValue("networkType").jsonPrimitive.content)
         assertEquals(4, subInfo1.getValue("signalStrength").jsonPrimitive.int)
+        assertEquals("Vodafone", subInfo1.getValue("name").jsonPrimitive.content)
+        assertEquals(1, subInfo1.getValue("slot").jsonPrimitive.int)
 
         assertEquals("HSPA", subInfo2.getValue("networkType").jsonPrimitive.content)
         assertEquals(2, subInfo2.getValue("signalStrength").jsonPrimitive.int)
+        assertEquals("Telekom", subInfo2.getValue("name").jsonPrimitive.content)
+        assertEquals(2, subInfo2.getValue("slot").jsonPrimitive.int)
+    }
+
+    @Test
+    fun testSendsEmptyReportWhenAllSubscriptionsOff() {
+        plugin.listener.statesChanged(mapOf(6 to ConnectivityListener.SubscriptionState(isOff = true)))
+
+        val signalStrengths = checkNotNull(packet).getJsonObject("signalStrengths")!!
+        assertTrue(signalStrengths.isEmpty())
+        verify(exactly = 1) { device.sendPacket(any()) }
+    }
+
+    @Test
+    fun testOmitsPoweredOffSubscriptions() {
+        val activeState = ConnectivityListener.SubscriptionState(signalStrength = 3, networkType = "4G")
+        val offState = ConnectivityListener.SubscriptionState(isOff = true)
+
+        plugin.listener.statesChanged(mapOf(6 to activeState, 17 to offState))
+
+        val signalStrengths = checkNotNull(packet).getJsonObject("signalStrengths")!!
+        assertEquals(setOf("6"), signalStrengths.keys)
+        val subInfo = signalStrengths.getValue("6").jsonObject
+        assertEquals("4G", subInfo.getValue("networkType").jsonPrimitive.content)
+        assertEquals(3, subInfo.getValue("signalStrength").jsonPrimitive.int)
     }
 
     // REMOTE -> LOCAL

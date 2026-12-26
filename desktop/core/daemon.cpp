@@ -114,7 +114,8 @@ void Daemon::init()
 
     // Listen to new devices
     for (LinkProvider *a : std::as_const(d->m_linkProviders)) {
-        connect(a, &LinkProvider::onConnectionReceived, this, &Daemon::onNewDeviceLink);
+        connect(a, &LinkProvider::connectionReceived, this, &Daemon::onNewDeviceLink);
+        connect(a, &LinkProvider::deviceInfoUpdated, this, &Daemon::onDeviceInfoUpdated);
         a->onStart();
     }
 
@@ -240,12 +241,12 @@ QMap<QString, QString> Daemon::deviceNames(bool onlyReachable, bool onlyTrusted)
 void Daemon::onNewDeviceLink(DeviceLink *link)
 {
     QString id = link->deviceId();
-
-    qCDebug(KDECONNECT_CORE) << "Device discovered" << id << "via link with priority" << link->priority();
-
-    if (d->m_devices.contains(id)) {
-        qCDebug(KDECONNECT_CORE) << "It is a known device" << link->deviceInfo().name;
-        Device *device = d->m_devices[id];
+    auto it = d->m_devices.find(id);
+    bool isKnown = it != d->m_devices.end();
+    qCDebug(KDECONNECT_CORE) << id << "connected, name" << link->deviceInfo().name << (isKnown ? "(already known device)" : "(new device)") << "via"
+                             << link->provider();
+    if (isKnown) {
+        Device *device = it.value();
         bool wasReachable = device->isReachable();
         device->addLink(link);
         if (!wasReachable) {
@@ -253,10 +254,19 @@ void Daemon::onNewDeviceLink(DeviceLink *link)
             Q_EMIT deviceListChanged();
         }
     } else {
-        qCDebug(KDECONNECT_CORE) << "It is a new device" << link->deviceInfo().name;
         Device *device = new Device(this, link);
         addDevice(device);
     }
+}
+
+void Daemon::onDeviceInfoUpdated(const DeviceInfo &deviceInfo)
+{
+    Device *device = d->m_devices.value(deviceInfo.id);
+    if (!device) {
+        qCWarning(KDECONNECT_CORE) << "onDeviceInfoUpdated for an unknown device" << deviceInfo.id;
+        return;
+    }
+    device->updateDeviceInfo(deviceInfo);
 }
 
 void Daemon::onDeviceStatusChanged()

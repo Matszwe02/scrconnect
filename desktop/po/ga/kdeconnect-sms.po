@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kdeconnect-kde\n"
 "Report-Msgid-Bugs-To: https://bugs.kde.org\n"
-"POT-Creation-Date: 2026-03-13 00:43+0000\n"
+"POT-Creation-Date: 2026-10-31 00:50+0000\n"
 "PO-Revision-Date: 2026-02-03 18:41+0000\n"
 "Last-Translator: Aindriú Mac Giolla Eoin <aindriu80@yahoo.com>\n"
 "Language-Team: Irish Gaelic <kde-i18n-doc@kde.org>\n"
@@ -34,19 +34,19 @@ msgctxt "Caption/title for attachment download/save window"
 msgid "Download attachment"
 msgstr "Íoslódáil an ceangaltán"
 
-#: conversationlistmodel.cpp:214
+#: conversationlistmodel.cpp:206
 #, kde-format
 msgctxt "Used as a text placeholder when the most-recent message is an image"
 msgid "Picture"
 msgstr "Pictiúr"
 
-#: conversationlistmodel.cpp:216
+#: conversationlistmodel.cpp:208
 #, kde-format
 msgctxt "Used as a text placeholder when the most-recent message is a video"
 msgid "Video"
 msgstr "Físeán"
 
-#: conversationlistmodel.cpp:220
+#: conversationlistmodel.cpp:212
 #, kde-format
 msgctxt ""
 "Used as a text placeholder when the most-recent message is an arbitrary "
@@ -54,17 +54,17 @@ msgctxt ""
 msgid "%1 file"
 msgstr "%1 comhad"
 
-#: conversationlistmodel.cpp:241
+#: conversationlistmodel.cpp:233
 #, kde-format
 msgid "You: %1"
 msgstr "Tusa: %1"
 
-#: conversationlistmodel.cpp:247
+#: conversationlistmodel.cpp:239
 #, kde-format
 msgid "%1: %2"
 msgstr "%1: %2"
 
-#: conversationlistmodel.cpp:289 conversationlistmodel.cpp:310
+#: conversationlistmodel.cpp:281 conversationlistmodel.cpp:302
 #, kde-format
 msgid "%1"
 msgstr "%1"
@@ -227,24 +227,24 @@ msgstr "Theip ar sheoladh"
 msgid "Max message size limit exceeded."
 msgstr "Sáraíodh uasteorainn mhéid an teachtaireachta."
 
-#: qml/SendingArea.qml:67
+#: qml/SendingArea.qml:68
 #, kde-format
 msgid "Send a message…"
 msgstr "Seol teachtaireacht…"
 
-#: qml/SendingArea.qml:123
+#: qml/SendingArea.qml:124
 #, kde-format
 msgctxt "@info:tooltip"
 msgid "Attach an image or file"
 msgstr "Ceangail íomhá nó comhad"
 
-#: qml/SendingArea.qml:148
+#: qml/SendingArea.qml:149
 #, kde-format
 msgctxt "@info:tooltip"
 msgid "Clear attachments"
 msgstr "Glan na ceangaltáin"
 
-#: qml/SendingArea.qml:177
+#: qml/SendingArea.qml:178
 #, kde-format
 msgctxt "@info:tooltip"
 msgid "Send message"

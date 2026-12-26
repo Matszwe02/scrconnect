@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kdeconnect-kde\n"
 "Report-Msgid-Bugs-To: https://bugs.kde.org\n"
-"POT-Creation-Date: 2026-08-22 02:41+0000\n"
+"POT-Creation-Date: 2026-10-21 00:51+0000\n"
 "PO-Revision-Date: 2024-06-08 20:33+0530\n"
 "Last-Translator: Raghavendra Kamath <raghu@raghukamath.com>\n"
 "Language-Team: Hindi <kde-i18n-doc@kde.org>\n"
@@ -27,40 +27,40 @@ msgctxt "EMAIL OF TRANSLATORS"
 msgid "Your emails"
 msgstr "आपके ईमेल"
 
-#: deviceindicator.cpp:53
+#: deviceindicator.cpp:56
 #, kde-format
 msgid "Browse device"
 msgstr "उपकरण ब्राउज़ करें"
 
-#: deviceindicator.cpp:67
+#: deviceindicator.cpp:70
 #, kde-format
 msgid "Send clipboard"
 msgstr "क्लिपबोर्ड भेजें"
 
-#: deviceindicator.cpp:81
+#: deviceindicator.cpp:84
 #, kde-format
 msgctxt "@action:inmenu play bell sound"
 msgid "Ring device"
 msgstr "उपकरण को रिंग करें"
 
-#: deviceindicator.cpp:95
+#: deviceindicator.cpp:98
 #, fuzzy, kde-format
 #| msgid "Send a file/URL"
 msgid "Send files"
 msgstr "फ़ाइल/यूआरएल भेजें"
 
-#: deviceindicator.cpp:117
+#: deviceindicator.cpp:124
 #, fuzzy, kde-format
 #| msgid "SMS Messages..."
 msgid "SMS Messages…"
 msgstr "एसएमएस भेजें..."
 
-#: deviceindicator.cpp:130
+#: deviceindicator.cpp:137
 #, kde-format
 msgid "Run command"
 msgstr "समादेश चलाएँ"
 
-#: deviceindicator.cpp:132
+#: deviceindicator.cpp:139
 #, kde-format
 msgid "Add commands"
 msgstr "समादेश जोड़ें"
@@ -84,59 +84,59 @@ msgstr ""
 msgid "Cannot find kdeconnectd"
 msgstr "केडीकनेक्टेड नहीं मिल सका"
 
-#: main.cpp:57
+#: main.cpp:62
 #, kde-format
 msgid "KDE Connect Indicator"
 msgstr "केडीई कनेक्ट सूचक"
 
-#: main.cpp:59
+#: main.cpp:64
 #, kde-format
 msgid "KDE Connect Indicator tool"
 msgstr "केडीई कनेक्ट सूचक साधन"
 
-#: main.cpp:61
+#: main.cpp:66
 #, kde-format
 msgid "© 2016–2025 KDE Connect Team"
 msgstr ""
 
-#: main.cpp:62
+#: main.cpp:67
 #, fuzzy, kde-format
 #| msgid "(C) 2016 Aleix Pol Gonzalez"
 msgid "Aleix Pol Gonzalez"
 msgstr "(C) 2016, एलेक्स पोल गोंजालेज"
 
-#: main.cpp:63
+#: main.cpp:68
 #, kde-format
 msgid "Albert Vaca Cintora"
 msgstr ""
 
-#: main.cpp:101
+#: main.cpp:113
 #, kde-format
 msgid "Open app"
 msgstr ""
 
-#: main.cpp:118
+#: main.cpp:130
 #, kde-format
 msgid "Pairing requests"
 msgstr "जोड़ने का अनुरोध"
 
-#: main.cpp:123
+#: main.cpp:136
 #, kde-format
 msgctxt "Accept a pairing request"
 msgid "Pair"
 msgstr "जोड़ी"
 
-#: main.cpp:124
+#: main.cpp:137
 #, kde-format
 msgid "Reject"
 msgstr "अस्वीकार करें"
 
-#: main.cpp:129 main.cpp:142
+#: main.cpp:142 main.cpp:155
 #, kde-format
 msgid "Quit"
 msgstr "छोड़ें"
 
-#: main.cpp:159 main.cpp:181
+#: main.cpp:172 main.cpp:194
 #, kde-format
 msgid "%1 device connected"
 msgid_plural "%1 devices connected"

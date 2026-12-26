@@ -9,8 +9,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kdeconnect-kde\n"
 "Report-Msgid-Bugs-To: https://bugs.kde.org\n"
-"POT-Creation-Date: 2026-08-22 02:41+0000\n"
-"PO-Revision-Date: 2025-08-18 11:24+0300\n"
+"POT-Creation-Date: 2026-10-21 00:51+0000\n"
+"PO-Revision-Date: 2026-11-11 22:57+0200\n"
 "Last-Translator: Alexander Yavorsky <kekcuha@gmail.com>\n"
 "Language-Team: Russian <kde-russian@lists.kde.ru>\n"
 "Language: ru\n"
@@ -31,38 +31,38 @@ msgctxt "EMAIL OF TRANSLATORS"
 msgid "Your emails"
 msgstr "kekcuha@gmail.com, juliette.tux@gmail.com"
 
-#: deviceindicator.cpp:53
+#: deviceindicator.cpp:56
 #, kde-format
 msgid "Browse device"
 msgstr "Просмотр файлов на устройстве"
 
-#: deviceindicator.cpp:67
+#: deviceindicator.cpp:70
 #, kde-format
 msgid "Send clipboard"
 msgstr "Отправить содержимое буфера обмена"
 
-#: deviceindicator.cpp:81
+#: deviceindicator.cpp:84
 #, kde-format
 msgctxt "@action:inmenu play bell sound"
 msgid "Ring device"
 msgstr "Подать звуковой сигнал на устройстве"
 
-#: deviceindicator.cpp:95
+#: deviceindicator.cpp:98
 #, kde-format
 msgid "Send files"
 msgstr "Передать файлы"
 
-#: deviceindicator.cpp:117
+#: deviceindicator.cpp:124
 #, kde-format
 msgid "SMS Messages…"
 msgstr "Сообщения SMS…"
 
-#: deviceindicator.cpp:130
+#: deviceindicator.cpp:137
 #, kde-format
 msgid "Run command"
 msgstr "Выполнить команду"
 
-#: deviceindicator.cpp:132
+#: deviceindicator.cpp:139
 #, kde-format
 msgid "Add commands"
 msgstr "Добавить команды"
@@ -86,58 +86,58 @@ msgstr ""
 msgid "Cannot find kdeconnectd"
 msgstr "Не удалось найти kdeconnectd"
 
-#: main.cpp:57
+#: main.cpp:62
 #, kde-format
 msgid "KDE Connect Indicator"
 msgstr "Индикатор KDE Connect"
 
-#: main.cpp:59
+#: main.cpp:64
 #, kde-format
 msgid "KDE Connect Indicator tool"
 msgstr "Инструмент индикатора KDE Connect"
 
-#: main.cpp:61
+#: main.cpp:66
 #, kde-format
 msgid "© 2016–2025 KDE Connect Team"
 msgstr "© Команда KDE Connect, 2016–2025"
 
-#: main.cpp:62
+#: main.cpp:67
 #, kde-format
 msgid "Aleix Pol Gonzalez"
 msgstr "Aleix Pol Gonzalez"
 
-#: main.cpp:63
+#: main.cpp:68
 #, kde-format
 msgid "Albert Vaca Cintora"
 msgstr "Albert Vaca Cintora"
 
-#: main.cpp:101
+#: main.cpp:113
 #, kde-format
 msgid "Open app"
 msgstr "Открыть приложение"
 
-#: main.cpp:118
+#: main.cpp:130
 #, kde-format
 msgid "Pairing requests"
 msgstr "Запросы сопряжения"
 
-#: main.cpp:123
+#: main.cpp:136
 #, kde-format
 msgctxt "Accept a pairing request"
 msgid "Pair"
 msgstr "Принять сопряжение"
 
-#: main.cpp:124
+#: main.cpp:137
 #, kde-format
 msgid "Reject"
 msgstr "Отклонить"
 
-#: main.cpp:129 main.cpp:142
+#: main.cpp:142 main.cpp:155
 #, kde-format
 msgid "Quit"
 msgstr "Выход"
 
-#: main.cpp:159 main.cpp:181
+#: main.cpp:172 main.cpp:194
 #, kde-format
 msgid "%1 device connected"
 msgid_plural "%1 devices connected"
@@ -154,12 +154,12 @@ msgstr "Батарея отсутствует"
 #: systray_actions/battery_action.cpp:37
 #, kde-format
 msgid "Battery: %1% (Charging)"
-msgstr "Батарея: %1%, заряжается"
+msgstr "Батарея: %1 %, заряжается"
 
 #: systray_actions/battery_action.cpp:39
 #, kde-format
 msgid "Battery: %1%"
-msgstr "Батарея: %1%"
+msgstr "Батарея: %1 %"
 
 #: systray_actions/connectivity_action.cpp:30
 #, kde-format
@@ -175,7 +175,7 @@ msgctxt ""
 "Display the cellular connection type and an approximate percentage of signal "
 "strength"
 msgid "%1  | ~%2%"
-msgstr "%1  | ~%2%"
+msgstr "%1  | ~%2 %"
 
 #, fuzzy
 #~| msgid "Configure..."

@@ -54,12 +54,14 @@ private Q_SLOTS:
     void serviceDiscovered(const QBluetoothServiceInfo &info);
 
 Q_SIGNALS:
-    void onConnectionReceived(DeviceLink *);
+    void connectionReceived(DeviceLink *);
 
 private:
     void addLink(BluetoothDeviceLink *deviceLink, const QString &deviceId);
+    bool isCertificateValid(const DeviceInfo &deviceInfo);
     QList<QBluetoothAddress> getPairedDevices();
     void tryToInitialise();
+    void handleIncomingSocket(QBluetoothSocket *socket);
 
     QBluetoothUuid mServiceUuid;
     QPointer<QBluetoothServer> mBluetoothServer;

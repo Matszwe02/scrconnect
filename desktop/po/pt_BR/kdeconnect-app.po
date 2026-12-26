@@ -5,75 +5,75 @@
 # André Marcelo Alvarenga <alvarenga@kde.org>, 2020.
 # Luiz Fernando Ranghetti <elchevive@opensuse.org>, 2020, 2021, 2022, 2023.
 # SPDX-FileCopyrightText: 2024, 2025 Geraldo Simiao <geraldosimiao@fedoraproject.org>
-# SPDX-FileCopyrightText: 2025, 2026 Marcus Gama <marcus.gama@gmail.com>
+# SPDX-FileCopyrightText: 2025-2026 Marcus Gama <marcus.gama@kde.org>
 # SPDX-FileCopyrightText: 2025, 2026 Guilherme Marçal Silva <guimarcalsilva@gmail.com>
 msgid ""
 msgstr ""
 "Project-Id-Version: kdeconnect-kde\n"
 "Report-Msgid-Bugs-To: https://bugs.kde.org\n"
-"POT-Creation-Date: 2026-10-09 02:58+0000\n"
-"PO-Revision-Date: 2026-04-08 08:47-0300\n"
-"Last-Translator: Marcus Gama <marcus.gama@gmail.com>\n"
+"POT-Creation-Date: 2026-10-30 00:53+0000\n"
+"PO-Revision-Date: 2026-10-30 07:29-0300\n"
+"Last-Translator: Marcus Gama <marcus.gama@kde.org>\n"
 "Language-Team: Brazilian Portuguese <kde-i18n-pt_BR@kde.org>\n"
 "Language: pt_BR\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
-"X-Generator: Lokalize 25.12.3\n"
+"X-Generator: Lokalize 26.08.2\n"
 
-#: main.cpp:46 main.cpp:48
+#: main.cpp:45 main.cpp:47
 #, kde-format
 msgid "KDE Connect"
 msgstr "KDE Connect"
 
-#: main.cpp:50
+#: main.cpp:49
 #, kde-format
 msgid "© 2015–2025 KDE Connect Team"
 msgstr "© 2015–2025 Equipe do KDE Connect"
 
-#: main.cpp:51
+#: main.cpp:50
 #, kde-format
 msgid "Aleix Pol Gonzalez"
 msgstr "Aleix Pol Gonzalez"
 
-#: main.cpp:52
+#: main.cpp:51
 #, kde-format
 msgid "Albert Vaca Cintora"
 msgstr "Albert Vaca Cintora"
 
-#: main.cpp:53
+#: main.cpp:52
 #, kde-format
 msgctxt "NAME OF TRANSLATORS"
 msgid "Your names"
 msgstr "André Marcelo Alvarenga, Geraldo Simião"
 
-#: main.cpp:53
+#: main.cpp:52
 #, kde-format
 msgctxt "EMAIL OF TRANSLATORS"
 msgid "Your emails"
 msgstr "alvarenga@kde.org, geraldosimiao@fedoraproject.org"
 
-#: main.cpp:84
+#: main.cpp:83
 #, kde-format
 msgctxt "@info:shell"
 msgid "Device id to open the app in"
 msgstr "Id de dispositivo a abrir no aplicativo"
 
-#: main.cpp:87
+#: main.cpp:86
 #, kde-format
 msgctxt "@info:shell"
 msgid "Configuration module to show, requires --device to be set."
 msgstr ""
 "Módulo de configuração a exibir, requer que --device esteja configurado"
 
-#: main.cpp:91
+#: main.cpp:90
 #, kde-format
 msgctxt "command line description"
 msgid "Replace an existing instance"
 msgstr "Substituir uma instância existente"
 
-#: main.cpp:94
+#: main.cpp:93
 #, kde-format
 msgid "URL to share"
 msgstr "URL a compartilhar"
@@ -108,126 +108,131 @@ msgstr "Rede móvel: Sem sinal"
 msgid "Mobile Network: %1"
 msgstr "Rede móvel: %1"
 
-#: qml/DevicePage.qml:46
+#: qml/DevicePage.qml:54
 #, kde-format
 msgid "Unpair"
 msgstr "Desemparelhar"
 
-#: qml/DevicePage.qml:51
+#: qml/DevicePage.qml:59
 #, kde-format
 msgid "Send Ping"
 msgstr "Enviar ping"
 
-#: qml/DevicePage.qml:59 qml/PluginSettings.qml:20
+#: qml/DevicePage.qml:67 qml/PluginSettings.qml:21
 #, kde-format
 msgid "Plugin Settings"
 msgstr "Configuração do plugin"
 
-#: qml/DevicePage.qml:75
+#: qml/DevicePage.qml:83
 #, kde-format
 msgctxt "@title:group device page section header"
 msgid "Actions"
 msgstr "Ações"
 
-#: qml/DevicePage.qml:77
+#: qml/DevicePage.qml:85
 #, kde-format
 msgctxt "@title:group device page section header"
 msgid "Controls"
 msgstr "Controles"
 
-#: qml/DevicePage.qml:79
+#: qml/DevicePage.qml:87
 #, kde-format
 msgctxt "@title:group device page section header"
 msgid "Information"
 msgstr "Informação"
 
-#: qml/DevicePage.qml:141
+#: qml/DevicePage.qml:149
 #, kde-format
 msgid "Multimedia control"
 msgstr "Controle multimídia"
 
-#: qml/DevicePage.qml:149
+#: qml/DevicePage.qml:157
+#, kde-format
+msgid "Notifications"
+msgstr "Notificações"
+
+#: qml/DevicePage.qml:165
 #, kde-format
 msgid "Remote input"
 msgstr "Introdução de dados remota"
 
-#: qml/DevicePage.qml:157 qml/runcommand.qml:16
+#: qml/DevicePage.qml:173 qml/runcommand.qml:16
 #, kde-format
 msgid "Run command"
 msgstr "Executar comando"
 
-#: qml/DevicePage.qml:165 qml/presentationRemote.qml:15
+#: qml/DevicePage.qml:181 qml/presentationRemote.qml:15
 #, kde-format
 msgid "Presentation Remote"
 msgstr "Apresentação remota"
 
-#: qml/DevicePage.qml:174 qml/volume.qml:16
+#: qml/DevicePage.qml:190 qml/volume.qml:16
 #, kde-format
 msgid "Volume control"
 msgstr "Controle de volume"
 
-#: qml/DevicePage.qml:184
+#: qml/DevicePage.qml:200
 #, kde-format
 msgid "SMS Messages"
 msgstr "Mensagens SMS"
 
-#: qml/DevicePage.qml:192 qml/mousepad.qml:44
+#: qml/DevicePage.qml:208 qml/mousepad.qml:44
 #, kde-format
 msgid "Lock"
 msgstr "Bloquear"
 
-#: qml/DevicePage.qml:192
+#: qml/DevicePage.qml:208
 #, kde-format
 msgid "Unlock"
 msgstr "Desbloquear"
 
-#: qml/DevicePage.qml:200
+#: qml/DevicePage.qml:216
 #, kde-format
 msgid "Find Device"
 msgstr "Localizar dispositivo"
 
-#: qml/DevicePage.qml:208
+#: qml/DevicePage.qml:224
 #, kde-format
 msgid "Send Clipboard"
 msgstr "Enviar área de transferência"
 
-#: qml/DevicePage.qml:215
+#: qml/DevicePage.qml:232
 #, kde-format
 msgid "Share File"
 msgstr "Compartilhar arquivo"
 
-#: qml/DevicePage.qml:223
+#: qml/DevicePage.qml:240
 #, kde-format
 msgid "Browse this device"
 msgstr "Navegar este dispositivo"
 
-#: qml/DevicePage.qml:231
+#: qml/DevicePage.qml:248
 #, kde-format
 msgid "Stop virtual monitor session"
 msgstr "Parar sessão do monitor virtual"
 
-#: qml/DevicePage.qml:231
+#: qml/DevicePage.qml:248
 #, kde-format
 msgid "Use device as an external monitor"
 msgstr "Usar este dispositivo como monitor externo"
 
-#: qml/DevicePage.qml:262
+#: qml/DevicePage.qml:279
 #, kde-format
 msgid "Address: %1 via %2"
 msgstr "Endereço: %1 via %2"
 
-#: qml/DevicePage.qml:272
+#: qml/DevicePage.qml:299
 #, kde-format
 msgid "This device is not paired."
 msgstr "Este dispositivo não está emparelhado."
 
-#: qml/DevicePage.qml:276
+#: qml/DevicePage.qml:303
 #, kde-format
 msgctxt "Request pairing with a given device"
 msgid "Pair"
 msgstr "Emparelhar"
 
-#: qml/DevicePage.qml:283 qml/DevicePage.qml:292
+#: qml/DevicePage.qml:310 qml/DevicePage.qml:319
 #, kde-format
 msgid ""
 "Pair requested\n"
@@ -236,70 +241,82 @@ msgstr ""
 "Solicitação de emparelhamento\n"
 "Chave:"
 
-#: qml/DevicePage.qml:298
+#: qml/DevicePage.qml:325
 #, kde-format
 msgid "Accept"
 msgstr "Aceitar"
 
-#: qml/DevicePage.qml:304
+#: qml/DevicePage.qml:331
 #, kde-format
 msgid "Reject"
 msgstr "Rejeitar"
 
-#: qml/DevicePage.qml:315
+#: qml/DevicePage.qml:340
 #, kde-format
 msgid "This device is not reachable"
 msgstr "Este dispositivo está inacessível"
 
-#: qml/DevicePage.qml:323
+#: qml/DevicePage.qml:348
 #, kde-format
 msgid "Please choose a file"
 msgstr "Escolha um arquivo"
 
-#: qml/Main.qml:87
+#: qml/Main.qml:93
+#, kde-format
+msgctxt "@action:button"
+msgid "Open device list"
+msgstr "Abrir lista de dispositivos"
+
+#: qml/Main.qml:94
+#, kde-format
+msgctxt "@action:button"
+msgid "Close device list"
+msgstr "Fechar lista de dispositivos"
+
+#: qml/Main.qml:113
 #, kde-format
 msgid "Devices"
 msgstr "Dispositivos"
 
-#: qml/Main.qml:95
+#: qml/Main.qml:121
 #, kde-format
 msgctxt "@action:button"
 msgid "Refresh"
 msgstr "Atualizar"
 
-#: qml/Main.qml:98
+#: qml/Main.qml:124
 #, kde-format
 msgctxt "@action:button accessible"
 msgid "Refresh Devices"
 msgstr "Atualizar dispositivos"
 
-#: qml/Main.qml:134
+#: qml/Main.qml:160
 #, kde-format
 msgid "Remembered"
 msgstr "Lembrados"
 
-#: qml/Main.qml:136
+#: qml/Main.qml:162
 #, kde-format
 msgid "Available"
 msgstr "Disponível"
 
-#: qml/Main.qml:138
+#: qml/Main.qml:164
 #, kde-format
 msgid "Connected"
 msgstr "Conectado"
 
-#: qml/Main.qml:143
+#: qml/Main.qml:169
 #, kde-format
 msgid "No devices found"
 msgstr "Nenhum dispositivo encontrado"
 
-#: qml/Main.qml:216
+#: qml/Main.qml:248
 #, kde-format
 msgctxt "@action:button"
 msgid "Settings"
 msgstr "Configurações"
 
-#: qml/Main.qml:231
+#: qml/Main.qml:263
 #, kde-format
 msgid "Settings"
 msgstr "Configurações"
@@ -339,20 +356,53 @@ msgstr "Clique direito"
 msgid "Multimedia Controls"
 msgstr "Controles multimídia"
 
-#: qml/mpris.qml:68
+#: qml/mpris.qml:66
 #, kde-format
 msgid "No players available"
 msgstr "Nenhum reprodutor disponível"
 
-#: qml/mpris.qml:128
+#: qml/mpris.qml:126
 #, kde-format
 msgid "%1 - %2"
 msgstr "%1 - %2"
 
-#: qml/PluginSettings.qml:140
+#: qml/NotificationPanel.qml:21
 #, kde-format
-msgid "Configure plugin"
-msgstr "Configurar plugin"
+msgctxt "@title:window"
+msgid "Notifications"
+msgstr "Notificações"
+
+#: qml/NotificationPanel.qml:33
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "No notifications"
+msgstr "Sem notificações"
+
+#: qml/NotificationPanel.qml:173
+#, kde-format
+msgid "Reply"
+msgstr "Responder"
+
+#: qml/NotificationPanel.qml:188
+#, kde-format
+msgid "Dismiss"
+msgstr "Descartar"
+
+#: qml/NotificationPanel.qml:215
+#, kde-format
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: qml/NotificationPanel.qml:233
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "Reply to %1…"
+msgstr "Responder para %1…"
+
+#: qml/NotificationPanel.qml:252
+#, kde-format
+msgid "Send"
+msgstr "Enviar"
 
 #: qml/presentationRemote.qml:22
 #, kde-format
@@ -381,7 +431,7 @@ msgstr "Editar comandos"
 msgid "You can edit commands on the connected device"
 msgstr "Você pode editar os comandos no dispositivo conectado"
 
-#: qml/runcommand.qml:53
+#: qml/runcommand.qml:51
 #, kde-format
 msgid "No commands defined"
 msgstr "Nenhum comando definido"
@@ -456,8 +506,11 @@ msgstr "Aplicativo iOS do KDE Connect"
 
 #: qml/WelcomePage.qml:69
 #, kde-format
-msgid "Apple Store"
-msgstr "Apple Store"
+msgid "App Store"
+msgstr "Loja de aplicativos"
+
+#~ msgid "Configure plugin"
+#~ msgstr "Configurar plugin"
 
 #~ msgid ""
 #~ "If you are having problems, visit the <a href=\"https://userbase.kde.org/"
@@ -467,6 +520,10 @@ msgstr "Apple Store"
 #~ "Se você estiver tendo problemas, visite a <a href=\"https://userbase.kde."
 #~ "org/KDEConnect\"><span style=\" text-decoration: underline;\">wiki da "
 #~ "comunidade KDE Connect</span></a> para obter ajuda."
+
+#~ msgctxt "@title:window"
+#~ msgid "Active Notifications"
+#~ msgstr "Notificações ativas"
 
 #~ msgid "@action:button"
 #~ msgstr "@ação:botão"

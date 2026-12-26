@@ -2,13 +2,13 @@ cmake_minimum_required(VERSION 3.16)
 
 # KDE Release Service Version, managed by release script
 set (RELEASE_SERVICE_VERSION_MAJOR "26")
-set (RELEASE_SERVICE_VERSION_MINOR "08")
-set (RELEASE_SERVICE_VERSION_MICRO "3")
+set (RELEASE_SERVICE_VERSION_MINOR "12")
+set (RELEASE_SERVICE_VERSION_MICRO "0")
 set (RELEASE_SERVICE_VERSION "${RELEASE_SERVICE_VERSION_MAJOR}.${RELEASE_SERVICE_VERSION_MINOR}.${RELEASE_SERVICE_VERSION_MICRO}")
 
 project(kdeconnect VERSION ${RELEASE_SERVICE_VERSION})
 
-set(KF_MIN_VERSION "6.0.0")
+set(KF_MIN_VERSION "6.3.0")
 set(QT_MIN_VERSION "6.7.0")
 
 set(CMAKE_CXX_STANDARD 20)
@@ -99,6 +99,7 @@ endif()
 
 if(UNIX AND NOT APPLE)
     find_package(KF6Package REQUIRED)
+    find_package(KF6Solid ${KF_MIN_VERSION} REQUIRED)
     if (WITH_PULSEAUDIO)
         find_package(KF6PulseAudioQt REQUIRED)
     endif()
@@ -127,7 +128,7 @@ if (Qt6Gui_VERSION VERSION_GREATER_EQUAL "6.10.0")
 endif()
 
 find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS I18n DBusAddons IconThemes Notifications
-    KIO ColorScheme Service Solid Kirigami People WindowSystem GuiAddons Crash ItemModels WidgetsAddons)
+    KIO ColorScheme Service Kirigami People WindowSystem GuiAddons Crash ItemModels WidgetsAddons)
 
 if (WIN32)
     get_filename_component(WINDOWS_KITS_DIR
@@ -137,6 +138,8 @@ if (WIN32)
     string(REGEX MATCH "[0-9][0-9][0-9][0-9][0-9]" WIN_SDK_VERSION "${PLATFORM_IDENTITY}" )
     add_compile_definitions(WIN_SDK_VERSION=${WIN_SDK_VERSION})
 endif()
+
+configure_file(config-X11.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config-X11.h)
 
 add_subdirectory(core)
 add_subdirectory(plugins)

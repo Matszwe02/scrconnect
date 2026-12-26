@@ -77,7 +77,7 @@
     <p xml:lang="gl">KDE Connect fai que o seu teléfono e computador traballen mellor xuntos: comparta o portapapeis e ficheiros entre os dispositivos, use o teléfono como mando a distancia do computador, faga soar o teléfono para atopalo, reciba as notificacións do teléfono no computador, e moito máis!</p>
     <p xml:lang="he">KDE Connect משפר את החיבוריות בין הטלפון למחשב שלך: אפשר לשתף לוח גזירים ולגשת לקבצים בין המכשירים, להפוך את הטלפון שלך לשלט רחוק למחשב, לאתר את הטלפון שלך אם הוא נתקע בחריצים של הספה, לראות את ההתראות הטלפון שלך במחשב ועוד המון יכולות משובחות!</p>
     <p xml:lang="hu">A KDE Connect segítségével telefonja és számítógépe jobban együttműködik: megoszthatja a vágólapot és a fájlok elérését az eszközök között, a telefonját számítógépe távvezérlőjévé alakíthatja, megtalálja a telefonját, ha az becsúszott a kanapé hátuljába, láthatja a telefonos értesítéseket a számítógépéről, és még sok minden mást!</p>
-    <p xml:lang="ia">KDE Connect face que tu telephono e computator functiona meliormente insimul: comparti tu area de transferentia  e accede a files trans dispositivos, transforma tu telephono in un dispositivo de controlo remote per tu computator, trova tu telephonjo quando il es slippate retro tu sofa, vide tu notificationes de telephono ab tu computator, e multe altere!</p>
+    <p xml:lang="ia">KDE Connect face que tu telephono e computator functiona meliormente insimul: comparti tu area de transferentia  e accede a files trans dispositivos, transforma tu telephono in un dispositivo de controlo remote per tu computator, trova tu telephono quando il es slippate retro tu sofa, vide tu notificationes de telephono ab tu computator, e multe altere!</p>
     <p xml:lang="is">Með KDE Connect vinna síminn þinn og tölvan betur saman: þú getur deilt klippispjaldinu og opnað skrár á milli tækja, breytt símanum í fjarstýringu fyrir tölvuna þína, fundið símann þegar hann dettur upp fyrir sófann þinn, skoðað símatilkynningar í tölvunni þinni og margt fleira!</p>
     <p xml:lang="it">KDE Connect fa sì che il tuo telefono e il tuo computer lavorino meglio insieme: condividi gli appunti e accedi ai file su più dispositivi, trasforma il tuo telefono in un telecomando per il tuo computer, ritrova il telefono quando è scivolato sullo schienale del divano, visualizza le notifiche del telefono dal tuo computer e molto altro ancora!</p>
     <p xml:lang="ka">KDE Connect თქვენს კომპიუტერსა და ტელეფონს ერთად უკეთ ამუშავებს: გააზიარეთ თქვენი მიმოცვლის ბუფერი და იქონიეთ წვდომა ფაილებთან მოწყობილობიდან მოწყობილობამდე, გადააქციეთ თქვენი ტელეფონი კომპიუტერის დისტანციური მართვის ბლოკად, იპოვეთ თქვენი ტელეფონი, როცა ის დივნის უკან ჩაცურდა, იხილეთ ტელეფონის გაფრთხილებები თქვენს კომპიუტერზე და ბევრი სხვა რამ!</p>
@@ -93,8 +93,12 @@
     <p xml:lang="sa">KDE Connect भवतः दूरभाषं सङ्गणकं च एकत्र उत्तमं कार्यं करोति: भवतः क्लिप्बोर्डं साझां कुर्वन्तु तथा च उपकरणेषु सञ्चिकाः अभिगन्तुं, भवतः दूरभाषं भवतः सङ्गणकस्य दूरनियन्त्रणरूपेण परिणमयन्तु, भवतः दूरभाषं अन्वेष्टुम् यदा सः भवतः सोफायाः पृष्ठभागे स्खलितः अस्ति, भवतः दूरभाषसूचनाः पश्यन्तु भवतः सङ्गणकं, अपि च बहु किमपि!</p>
     <p xml:lang="sk">KDE Connect zabezpečí lepšiu spoluprácu vášho telefónu a počítača: zdieľajte svoju schránku a pristupujte k súborom naprieč zariadeniami, premeňte telefón na diaľkový ovládač počítača, nájdite telefón, keď vám spadol za gauč, zobrazujte si upozornenia z telefónu na počítači a oveľa viac!</p>
     <p xml:lang="sl">KDE Connect izboljša skupno delovanje vašega telefona in računalnika: delite svoje odložišče in dostopajte do datotek med napravami, spremenite svoj telefon v daljinski upravljalnik za svoj računalnik, poiščite svoj telefon, ko je zdrsnil za naslonjalo vašega kavča, oglejte si telefonska obvestila iz vašega računalnika in še veliko več!</p>
+    <p xml:lang="sr">КДЕ‑конекција чини да телефон и рачунар боље раде заједно: можете да делите клипборд и приступате фајловима на свим уређајима, да телефон претворите у даљински управљач за рачунар, да нађете телефон кад вам склизне иза кауча, да на рачунару видите обавештења са телефона, и још много тога!</p>
+    <p xml:lang="sr-Latn">KDE‑konekcija čini da telefon i računar bolje rade zajedno: možete da delite klipbord i pristupate fajlovima na svim uređajima, da telefon pretvorite u daljinski upravljač za računar, da nađete telefon kad vam sklizne iza kauča, da na računaru vidite obaveštenja sa telefona, i još mnogo toga!</p>
+    <p xml:lang="sr-ijekavian">КДЕ‑конекција чини да телефон и рачунар боље раде заједно: можете да дијелите клипборд и приступате фајловима на свим уређајима, да телефон претворите у даљински управљач за рачунар, да нађете телефон кад вам склизне иза кауча, да на рачунару видите обавјештења са телефона, и још много тога!</p>
+    <p xml:lang="sr-ijekavianlatin">KDE‑konekcija čini da telefon i računar bolje rade zajedno: možete da dijelite klipbord i pristupate fajlovima na svim uređajima, da telefon pretvorite u daljinski upravljač za računar, da nađete telefon kad vam sklizne iza kauča, da na računaru vidite obavještenja sa telefona, i još mnogo toga!</p>
     <p xml:lang="sv">KDE-anslut får din telefon och dator att fungera bättre tillsammans: dela klippbordet och få tillgång till filer mellan apparater, förvandla telefonen till en fjärrkontroll för datorn, hitta telefonen när den har glidit ner på baksidan av soffan, se telefonunderrättelser från datorn och mycket mer.</p>
-    <p xml:lang="tr">KDE Bağlan, telefonunuzun ve bilgisayarınızın birlikte daha iyi çalışmasını sağlar: Panonuzu paylaşın ve dosyalara başka aygıtlardan erişin, telefonunuzu bilgisayarınızın uzaktan kumandasına dönüştürün, telefonunuz koltuğunuzun arkasına kaydığında onu bulun, telefon bildirimlerinizi bilgisayarınızdan görün ve çok daha fazlasını yapın!</p>
+    <p xml:lang="tr">KDE Connect, telefonunuzun ve bilgisayarınızın birlikte daha iyi çalışmasını sağlar: Panonuzu paylaşın ve dosyalara başka aygıtlardan erişin, telefonunuzu bilgisayarınızın uzaktan kumandasına dönüştürün, telefonunuz koltuğunuzun arkasına kaydığında onu bulun, telefon bildirimlerinizi bilgisayarınızdan görün ve çok daha fazlasını yapın!</p>
     <p xml:lang="uk">KDE Connect покращує взаємодію між вашим телефоном і комп'ютером: використовуйте спільно ваш буфер обміну даних і отримуйте доступ до файлів з різних пристроїв, перетворіть ваш телефон на пульт дистанційного керування вашим комп'ютером, знайдіть ваш телефон, якщо впустили його під диван, переглядайте сповіщення на вашому телефоні з вашого комп'ютера, а також виконуйте багато інших дій!</p>
     <p xml:lang="zh-CN">KDE Connect 让您的手机和电脑能够协同工作：共享剪贴板、跨设备访问文件、用手机遥控电脑、通过电脑查找手机位置、在电脑上查看手机的通知，以及其他更多功能。</p>
     <p xml:lang="zh-TW">《KDE Connect》讓您的手機與電腦能一同工作：在裝置間分享剪貼簿或存取檔案、將手機當作電腦的遙控器使用、手機不知道收到哪裡去的時候讓它發出聲音、從電腦查看手機的通知，還有更多功能！</p>
@@ -135,20 +139,21 @@
     <value key="KDE::app_store">https://apps.apple.com/app/kde-connect/id1580245991</value>
   </custom>
   <releases>
+    <release version="26.12.0" date="2026-12-10"/>
     <release version="26.08.3" date="2026-11-05"/>
-    <release version="26.08.2" date="2026-10-08"/>
-    <release version="26.08.1" date="2026-09-10"/>
-    <release version="26.08.0" date="2026-08-20"/>
-    <release version="26.04.3" date="2026-07-02"/>
-    <release version="26.04.2" date="2026-06-17">
+    <release version="26.08.2" date="2026-10-08">
       <artifacts>
         <artifact type="binary" platform="x86_64-windows-msvc">
-          <location>https://download.kde.org/stable/release-service/26.04.2/windows/kdeconnect-kde-windows-cl-msvc2022-x86_64.exe</location>
-          <checksum type="sha256">35717dec80f155ad9143961921493f2764b3d185060aed403e3603dab536f768</checksum>
-          <size type="download">92308272</size>
+          <location>https://download.kde.org/stable/release-service/26.08.2/windows/kdeconnect-kde-windows-cl-msvc2022-x86_64.exe</location>
+          <checksum type="sha256">5a3536bd37673599aab651ca12715a6efcf5a7a1323306c4f979edcca052b7d</checksum>
+          <size type="download">94478088</size>
         </artifact>
       </artifacts>
     </release>
+    <release version="26.08.1" date="2026-09-10"/>
+    <release version="26.08.0" date="2026-08-20"/>
+    <release version="26.04.3" date="2026-07-02"/>
+    <release version="26.04.2" date="2026-06-17"/>
     <release version="26.04.1" date="2026-05-07"/>
     <release version="26.04.0" date="2026-04-16"/>
     <release version="25.12.3" date="2026-03-05"/>

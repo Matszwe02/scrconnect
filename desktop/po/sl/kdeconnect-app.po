@@ -6,8 +6,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kdeconnect-kde\n"
 "Report-Msgid-Bugs-To: https://bugs.kde.org\n"
-"POT-Creation-Date: 2026-10-09 02:58+0000\n"
-"PO-Revision-Date: 2026-04-08 07:10+0200\n"
+"POT-Creation-Date: 2026-10-30 00:53+0000\n"
+"PO-Revision-Date: 2026-10-30 06:15+0100\n"
 "Last-Translator: Matjaž Jeran <matjaz.jeran@amis.net>\n"
 "Language-Team: Slovenian <lugos-slo@lugos.si>\n"
 "Language: sl\n"
@@ -16,59 +16,59 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=4; plural=(n%100==1 ? 1 : n%100==2 ? 2 : n%100==3 || n"
 "%100==4 ? 3 : 0);\n"
-"X-Generator: Poedit 3.9\n"
+"X-Generator: Poedit 3.10\n"
 
-#: main.cpp:46 main.cpp:48
+#: main.cpp:45 main.cpp:47
 #, kde-format
 msgid "KDE Connect"
 msgstr "KDE Connect"
 
-#: main.cpp:50
+#: main.cpp:49
 #, kde-format
 msgid "© 2015–2025 KDE Connect Team"
 msgstr "© 2015-2025, Ekipa KDE Connect"
 
-#: main.cpp:51
+#: main.cpp:50
 #, kde-format
 msgid "Aleix Pol Gonzalez"
 msgstr "Aleix Pol Gonzalez"
 
-#: main.cpp:52
+#: main.cpp:51
 #, kde-format
 msgid "Albert Vaca Cintora"
 msgstr "Albert Vaca Cintora"
 
-#: main.cpp:53
+#: main.cpp:52
 #, kde-format
 msgctxt "NAME OF TRANSLATORS"
 msgid "Your names"
 msgstr "Matjaž Jeran"
 
-#: main.cpp:53
+#: main.cpp:52
 #, kde-format
 msgctxt "EMAIL OF TRANSLATORS"
 msgid "Your emails"
 msgstr "matjaz.jeran@amis.net"
 
-#: main.cpp:84
+#: main.cpp:83
 #, kde-format
 msgctxt "@info:shell"
 msgid "Device id to open the app in"
 msgstr "ID naprave za odpiranje aplikacije"
 
-#: main.cpp:87
+#: main.cpp:86
 #, kde-format
 msgctxt "@info:shell"
 msgid "Configuration module to show, requires --device to be set."
 msgstr "Za prikaz konfiguracijskega modula je potrebna nastavitev --device."
 
-#: main.cpp:91
+#: main.cpp:90
 #, kde-format
 msgctxt "command line description"
 msgid "Replace an existing instance"
 msgstr "Zamenjaj obstoječi pojavek"
 
-#: main.cpp:94
+#: main.cpp:93
 #, kde-format
 msgid "URL to share"
 msgstr "URL za deljenje"
@@ -103,126 +103,131 @@ msgstr "Mobilno omrežje: Ni signala"
 msgid "Mobile Network: %1"
 msgstr "Mobilno omrežje: %1"
 
-#: qml/DevicePage.qml:46
+#: qml/DevicePage.qml:54
 #, kde-format
 msgid "Unpair"
 msgstr "Loči par"
 
-#: qml/DevicePage.qml:51
+#: qml/DevicePage.qml:59
 #, kde-format
 msgid "Send Ping"
 msgstr "Pošlji ping"
 
-#: qml/DevicePage.qml:59 qml/PluginSettings.qml:20
+#: qml/DevicePage.qml:67 qml/PluginSettings.qml:21
 #, kde-format
 msgid "Plugin Settings"
 msgstr "Nastavitve vtičnika"
 
-#: qml/DevicePage.qml:75
+#: qml/DevicePage.qml:83
 #, kde-format
 msgctxt "@title:group device page section header"
 msgid "Actions"
 msgstr "Dejavnosti"
 
-#: qml/DevicePage.qml:77
+#: qml/DevicePage.qml:85
 #, kde-format
 msgctxt "@title:group device page section header"
 msgid "Controls"
 msgstr "Nadzor"
 
-#: qml/DevicePage.qml:79
+#: qml/DevicePage.qml:87
 #, kde-format
 msgctxt "@title:group device page section header"
 msgid "Information"
 msgstr "Informacije"
 
-#: qml/DevicePage.qml:141
+#: qml/DevicePage.qml:149
 #, kde-format
 msgid "Multimedia control"
 msgstr "Nadzor večpredstavnosti"
 
-#: qml/DevicePage.qml:149
+#: qml/DevicePage.qml:157
+#, kde-format
+msgid "Notifications"
+msgstr "Obvestila"
+
+#: qml/DevicePage.qml:165
 #, kde-format
 msgid "Remote input"
 msgstr "Oddaljeni input"
 
-#: qml/DevicePage.qml:157 qml/runcommand.qml:16
+#: qml/DevicePage.qml:173 qml/runcommand.qml:16
 #, kde-format
 msgid "Run command"
 msgstr "Zaženi ukaz"
 
-#: qml/DevicePage.qml:165 qml/presentationRemote.qml:15
+#: qml/DevicePage.qml:181 qml/presentationRemote.qml:15
 #, kde-format
 msgid "Presentation Remote"
 msgstr "Oddaljena predstavitev"
 
-#: qml/DevicePage.qml:174 qml/volume.qml:16
+#: qml/DevicePage.qml:190 qml/volume.qml:16
 #, kde-format
 msgid "Volume control"
 msgstr "Nadzor glasnosti"
 
-#: qml/DevicePage.qml:184
+#: qml/DevicePage.qml:200
 #, kde-format
 msgid "SMS Messages"
 msgstr "Sporočila SMS"
 
-#: qml/DevicePage.qml:192 qml/mousepad.qml:44
+#: qml/DevicePage.qml:208 qml/mousepad.qml:44
 #, kde-format
 msgid "Lock"
 msgstr "Zakleni"
 
-#: qml/DevicePage.qml:192
+#: qml/DevicePage.qml:208
 #, kde-format
 msgid "Unlock"
 msgstr "Odkleni"
 
-#: qml/DevicePage.qml:200
+#: qml/DevicePage.qml:216
 #, kde-format
 msgid "Find Device"
 msgstr "Poišči napravo"
 
-#: qml/DevicePage.qml:208
+#: qml/DevicePage.qml:224
 #, kde-format
 msgid "Send Clipboard"
 msgstr "Pošlji odložišče"
 
-#: qml/DevicePage.qml:215
+#: qml/DevicePage.qml:232
 #, kde-format
 msgid "Share File"
 msgstr "Deli datoteko"
 
-#: qml/DevicePage.qml:223
+#: qml/DevicePage.qml:240
 #, kde-format
 msgid "Browse this device"
 msgstr "Prebrskaj to napravo"
 
-#: qml/DevicePage.qml:231
+#: qml/DevicePage.qml:248
 #, kde-format
 msgid "Stop virtual monitor session"
 msgstr "Ustavi sejo navideznega monitorja"
 
-#: qml/DevicePage.qml:231
+#: qml/DevicePage.qml:248
 #, kde-format
 msgid "Use device as an external monitor"
 msgstr "Uporabi napravo kot zunanji monitor"
 
-#: qml/DevicePage.qml:262
+#: qml/DevicePage.qml:279
 #, kde-format
 msgid "Address: %1 via %2"
 msgstr "Naslov: %1 prek %2"
 
-#: qml/DevicePage.qml:272
+#: qml/DevicePage.qml:299
 #, kde-format
 msgid "This device is not paired."
 msgstr "Ta naprava ni uparjena."
 
-#: qml/DevicePage.qml:276
+#: qml/DevicePage.qml:303
 #, kde-format
 msgctxt "Request pairing with a given device"
 msgid "Pair"
 msgstr "Upari"
 
-#: qml/DevicePage.qml:283 qml/DevicePage.qml:292
+#: qml/DevicePage.qml:310 qml/DevicePage.qml:319
 #, kde-format
 msgid ""
 "Pair requested\n"
@@ -231,70 +236,82 @@ msgstr ""
 "Zahtevan par\n"
 "Ključ: "
 
-#: qml/DevicePage.qml:298
+#: qml/DevicePage.qml:325
 #, kde-format
 msgid "Accept"
 msgstr "Sprejmi"
 
-#: qml/DevicePage.qml:304
+#: qml/DevicePage.qml:331
 #, kde-format
 msgid "Reject"
 msgstr "Zavrni"
 
-#: qml/DevicePage.qml:315
+#: qml/DevicePage.qml:340
 #, kde-format
 msgid "This device is not reachable"
 msgstr "Ta naprava ni dosegljiva"
 
-#: qml/DevicePage.qml:323
+#: qml/DevicePage.qml:348
 #, kde-format
 msgid "Please choose a file"
 msgstr "Izberite datoteko"
 
-#: qml/Main.qml:87
+#: qml/Main.qml:93
+#, kde-format
+msgctxt "@action:button"
+msgid "Open device list"
+msgstr "Odpri seznam naprav"
+
+#: qml/Main.qml:94
+#, kde-format
+msgctxt "@action:button"
+msgid "Close device list"
+msgstr "Zapri seznam naprav"
+
+#: qml/Main.qml:113
 #, kde-format
 msgid "Devices"
 msgstr "Naprave"
 
-#: qml/Main.qml:95
+#: qml/Main.qml:121
 #, kde-format
 msgctxt "@action:button"
 msgid "Refresh"
 msgstr "Osveži"
 
-#: qml/Main.qml:98
+#: qml/Main.qml:124
 #, kde-format
 msgctxt "@action:button accessible"
 msgid "Refresh Devices"
 msgstr "Osveži naprave"
 
-#: qml/Main.qml:134
+#: qml/Main.qml:160
 #, kde-format
 msgid "Remembered"
 msgstr "Zapomnjena"
 
-#: qml/Main.qml:136
+#: qml/Main.qml:162
 #, kde-format
 msgid "Available"
 msgstr "Na voljo"
 
-#: qml/Main.qml:138
+#: qml/Main.qml:164
 #, kde-format
 msgid "Connected"
 msgstr "Povezana"
 
-#: qml/Main.qml:143
+#: qml/Main.qml:169
 #, kde-format
 msgid "No devices found"
 msgstr "Ni najdenih naprav"
 
-#: qml/Main.qml:216
+#: qml/Main.qml:248
 #, kde-format
 msgctxt "@action:button"
 msgid "Settings"
 msgstr "Nastavitve"
 
-#: qml/Main.qml:231
+#: qml/Main.qml:263
 #, kde-format
 msgid "Settings"
 msgstr "Nastavitve"
@@ -332,20 +349,53 @@ msgstr "Desni klik"
 msgid "Multimedia Controls"
 msgstr "Nadzor večpredstavnosti"
 
-#: qml/mpris.qml:68
+#: qml/mpris.qml:66
 #, kde-format
 msgid "No players available"
 msgstr "Ni na voljo predvajalnikov"
 
-#: qml/mpris.qml:128
+#: qml/mpris.qml:126
 #, kde-format
 msgid "%1 - %2"
 msgstr "%1 - %2"
 
-#: qml/PluginSettings.qml:140
+#: qml/NotificationPanel.qml:21
 #, kde-format
-msgid "Configure plugin"
-msgstr "Konfiguriraj vtičnik"
+msgctxt "@title:window"
+msgid "Notifications"
+msgstr "Obvestila"
+
+#: qml/NotificationPanel.qml:33
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "No notifications"
+msgstr "Ni obvestil"
+
+#: qml/NotificationPanel.qml:173
+#, kde-format
+msgid "Reply"
+msgstr "Odgovori"
+
+#: qml/NotificationPanel.qml:188
+#, kde-format
+msgid "Dismiss"
+msgstr "Zavrzi"
+
+#: qml/NotificationPanel.qml:215
+#, kde-format
+msgid "Cancel"
+msgstr "Prekliči"
+
+#: qml/NotificationPanel.qml:233
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "Reply to %1…"
+msgstr "Odgovori na %1…"
+
+#: qml/NotificationPanel.qml:252
+#, kde-format
+msgid "Send"
+msgstr "Pošlji"
 
 #: qml/presentationRemote.qml:22
 #, kde-format
@@ -374,7 +424,7 @@ msgstr "Ukazi urejanja"
 msgid "You can edit commands on the connected device"
 msgstr "Lahko urejate ukaze na povezani napravi"
 
-#: qml/runcommand.qml:53
+#: qml/runcommand.qml:51
 #, kde-format
 msgid "No commands defined"
 msgstr "Ni določenega ukaza"
@@ -449,8 +499,11 @@ msgstr "KDE Connect aplikacija za iOS"
 
 #: qml/WelcomePage.qml:69
 #, kde-format
-msgid "Apple Store"
-msgstr "Apple Store"
+msgid "App Store"
+msgstr "App Store"
+
+#~ msgid "Configure plugin"
+#~ msgstr "Konfiguriraj vtičnik"
 
 #~ msgid ""
 #~ "If you are having problems, visit the <a href=\"https://userbase.kde.org/"
@@ -460,6 +513,10 @@ msgstr "Apple Store"
 #~ "Če imate težave, obiščite <a href=\"https://userbase.kde.org/KDEConnect"
 #~ "\"><span style=\"text-decoration: underline;\">wiki skupnosti KDE "
 #~ "Connect</span></a > za pomoč."
+
+#~ msgctxt "@title:window"
+#~ msgid "Active Notifications"
+#~ msgstr "Aktivna obvestila"
 
 #~ msgid "@action:button"
 #~ msgstr "@action:button"

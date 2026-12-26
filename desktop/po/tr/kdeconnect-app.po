@@ -2,13 +2,13 @@
 # This file is distributed under the same license as the kdeconnect-kde package.
 #
 # Volkan Gezer <volkangezer@gmail.com>, 2021.
-# SPDX-FileCopyrightText: 2022, 2023, 2024, 2025, 2026 Emir SARI <emir_sari@icloud.com>
+# SPDX-FileCopyrightText: 2022-2026 Emir SARI <emir_sari@icloud.com>
 msgid ""
 msgstr ""
 "Project-Id-Version: kdeconnect-kde\n"
 "Report-Msgid-Bugs-To: https://bugs.kde.org\n"
-"POT-Creation-Date: 2026-10-09 02:58+0000\n"
-"PO-Revision-Date: 2026-05-02 19:50+0300\n"
+"POT-Creation-Date: 2026-10-30 00:53+0000\n"
+"PO-Revision-Date: 2026-11-03 21:49+0300\n"
 "Last-Translator: Emir SARI <emir_sari@icloud.com>\n"
 "Language-Team: Turkish <kde-l10n-tr@kde.org>\n"
 "Language: tr\n"
@@ -16,47 +16,47 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
-"X-Generator: Lokalize 25.12.3\n"
+"X-Generator: Lokalize 26.08.0\n"
 
-#: main.cpp:46 main.cpp:48
+#: main.cpp:45 main.cpp:47
 #, kde-format
 msgid "KDE Connect"
-msgstr "KDE Bağlan"
+msgstr "KDE Connect"
 
-#: main.cpp:50
+#: main.cpp:49
 #, kde-format
 msgid "© 2015–2025 KDE Connect Team"
-msgstr "© 2015–2025, KDE Bağlan Takımı"
+msgstr "© 2015–2025, KDE Connect Takımı"
 
-#: main.cpp:51
+#: main.cpp:50
 #, kde-format
 msgid "Aleix Pol Gonzalez"
 msgstr "Aleix Pol Gonzalez"
 
-#: main.cpp:52
+#: main.cpp:51
 #, kde-format
 msgid "Albert Vaca Cintora"
 msgstr "Albert Vaca Cintora"
 
-#: main.cpp:53
+#: main.cpp:52
 #, kde-format
 msgctxt "NAME OF TRANSLATORS"
 msgid "Your names"
 msgstr "Volkan GEZER, Emir SARI"
 
-#: main.cpp:53
+#: main.cpp:52
 #, kde-format
 msgctxt "EMAIL OF TRANSLATORS"
 msgid "Your emails"
 msgstr "volkangezer@gmail.com, emir_sari@icloud.com"
 
-#: main.cpp:84
+#: main.cpp:83
 #, kde-format
 msgctxt "@info:shell"
 msgid "Device id to open the app in"
 msgstr "Uygulamanın açılacağı aygıtın kimliği"
 
-#: main.cpp:87
+#: main.cpp:86
 #, kde-format
 msgctxt "@info:shell"
 msgid "Configuration module to show, requires --device to be set."
@@ -64,13 +64,13 @@ msgstr ""
 "Gösterilecek yapılandırma modülü; --device bayrağının ayarlı olmasını "
 "gerektirir."
 
-#: main.cpp:91
+#: main.cpp:90
 #, kde-format
 msgctxt "command line description"
 msgid "Replace an existing instance"
 msgstr "Var olan bir örneği başkasıyla değiştir"
 
-#: main.cpp:94
+#: main.cpp:93
 #, kde-format
 msgid "URL to share"
 msgstr "Paylaşılacak URL"
@@ -105,126 +105,131 @@ msgstr "Hücresel ağ: Sinyal yok"
 msgid "Mobile Network: %1"
 msgstr "Hücresel ağ: %1"
 
-#: qml/DevicePage.qml:46
+#: qml/DevicePage.qml:54
 #, kde-format
 msgid "Unpair"
 msgstr "Eşleşmeyi Kaldır"
 
-#: qml/DevicePage.qml:51
+#: qml/DevicePage.qml:59
 #, kde-format
 msgid "Send Ping"
 msgstr "Ping Gönder"
 
-#: qml/DevicePage.qml:59 qml/PluginSettings.qml:20
+#: qml/DevicePage.qml:67 qml/PluginSettings.qml:21
 #, kde-format
 msgid "Plugin Settings"
 msgstr "Eklenti Ayarları"
 
-#: qml/DevicePage.qml:75
+#: qml/DevicePage.qml:83
 #, kde-format
 msgctxt "@title:group device page section header"
 msgid "Actions"
 msgstr "Eylemler"
 
-#: qml/DevicePage.qml:77
+#: qml/DevicePage.qml:85
 #, kde-format
 msgctxt "@title:group device page section header"
 msgid "Controls"
 msgstr "Denetimler"
 
-#: qml/DevicePage.qml:79
+#: qml/DevicePage.qml:87
 #, kde-format
 msgctxt "@title:group device page section header"
 msgid "Information"
 msgstr "Bilgi"
 
-#: qml/DevicePage.qml:141
+#: qml/DevicePage.qml:149
 #, kde-format
 msgid "Multimedia control"
 msgstr "Çoklu Ortam Denetimi"
 
-#: qml/DevicePage.qml:149
+#: qml/DevicePage.qml:157
+#, kde-format
+msgid "Notifications"
+msgstr "Bildirimler"
+
+#: qml/DevicePage.qml:165
 #, kde-format
 msgid "Remote input"
 msgstr "Uzaktan Giriş"
 
-#: qml/DevicePage.qml:157 qml/runcommand.qml:16
+#: qml/DevicePage.qml:173 qml/runcommand.qml:16
 #, kde-format
 msgid "Run command"
 msgstr "Komut Çalıştır"
 
-#: qml/DevicePage.qml:165 qml/presentationRemote.qml:15
+#: qml/DevicePage.qml:181 qml/presentationRemote.qml:15
 #, kde-format
 msgid "Presentation Remote"
 msgstr "Sunum Uzaktan Kumandası"
 
-#: qml/DevicePage.qml:174 qml/volume.qml:16
+#: qml/DevicePage.qml:190 qml/volume.qml:16
 #, kde-format
 msgid "Volume control"
 msgstr "Ses Denetimi"
 
-#: qml/DevicePage.qml:184
+#: qml/DevicePage.qml:200
 #, kde-format
 msgid "SMS Messages"
 msgstr "SMS Mesajları"
 
-#: qml/DevicePage.qml:192 qml/mousepad.qml:44
+#: qml/DevicePage.qml:208 qml/mousepad.qml:44
 #, kde-format
 msgid "Lock"
 msgstr "Kilitle"
 
-#: qml/DevicePage.qml:192
+#: qml/DevicePage.qml:208
 #, kde-format
 msgid "Unlock"
 msgstr "Kilidini aç"
 
-#: qml/DevicePage.qml:200
+#: qml/DevicePage.qml:216
 #, kde-format
 msgid "Find Device"
 msgstr "Aygıt Bul"
 
-#: qml/DevicePage.qml:208
+#: qml/DevicePage.qml:224
 #, kde-format
 msgid "Send Clipboard"
 msgstr "Pano Gönder"
 
-#: qml/DevicePage.qml:215
+#: qml/DevicePage.qml:232
 #, kde-format
 msgid "Share File"
 msgstr "Dosya Paylaş"
 
-#: qml/DevicePage.qml:223
+#: qml/DevicePage.qml:240
 #, kde-format
 msgid "Browse this device"
 msgstr "Aygıta Göz At"
 
-#: qml/DevicePage.qml:231
+#: qml/DevicePage.qml:248
 #, kde-format
 msgid "Stop virtual monitor session"
 msgstr "Sanal Monitör Oturumunu Durdur"
 
-#: qml/DevicePage.qml:231
+#: qml/DevicePage.qml:248
 #, kde-format
 msgid "Use device as an external monitor"
 msgstr "Aygıtı Dış Monitör Olarak Kullan"
 
-#: qml/DevicePage.qml:262
+#: qml/DevicePage.qml:279
 #, kde-format
 msgid "Address: %1 via %2"
 msgstr "Adres: %2 aracılığıyla %1"
 
-#: qml/DevicePage.qml:272
+#: qml/DevicePage.qml:299
 #, kde-format
 msgid "This device is not paired."
 msgstr "Bu aygıt eşlenmemiş."
 
-#: qml/DevicePage.qml:276
+#: qml/DevicePage.qml:303
 #, kde-format
 msgctxt "Request pairing with a given device"
 msgid "Pair"
 msgstr "Eşleştir"
 
-#: qml/DevicePage.qml:283 qml/DevicePage.qml:292
+#: qml/DevicePage.qml:310 qml/DevicePage.qml:319
 #, kde-format
 msgid ""
 "Pair requested\n"
@@ -233,70 +238,82 @@ msgstr ""
 "Eşleşme isteği\n"
 "Anahtar: "
 
-#: qml/DevicePage.qml:298
+#: qml/DevicePage.qml:325
 #, kde-format
 msgid "Accept"
 msgstr "Kabul et"
 
-#: qml/DevicePage.qml:304
+#: qml/DevicePage.qml:331
 #, kde-format
 msgid "Reject"
 msgstr "Reddet"
 
-#: qml/DevicePage.qml:315
+#: qml/DevicePage.qml:340
 #, kde-format
 msgid "This device is not reachable"
 msgstr "Bu aygıt erişilebilir değil"
 
-#: qml/DevicePage.qml:323
+#: qml/DevicePage.qml:348
 #, kde-format
 msgid "Please choose a file"
 msgstr "Dosya Seç"
 
-#: qml/Main.qml:87
+#: qml/Main.qml:93
+#, kde-format
+msgctxt "@action:button"
+msgid "Open device list"
+msgstr "Aygıt Listesini Aç"
+
+#: qml/Main.qml:94
+#, kde-format
+msgctxt "@action:button"
+msgid "Close device list"
+msgstr "Aygıt Listesini Kapat"
+
+#: qml/Main.qml:113
 #, kde-format
 msgid "Devices"
 msgstr "Aygıtlar"
 
-#: qml/Main.qml:95
+#: qml/Main.qml:121
 #, kde-format
 msgctxt "@action:button"
 msgid "Refresh"
 msgstr "Yenile"
 
-#: qml/Main.qml:98
+#: qml/Main.qml:124
 #, kde-format
 msgctxt "@action:button accessible"
 msgid "Refresh Devices"
 msgstr "Aygıtları Yenile"
 
-#: qml/Main.qml:134
+#: qml/Main.qml:160
 #, kde-format
 msgid "Remembered"
 msgstr "Anımsanıyor"
 
-#: qml/Main.qml:136
+#: qml/Main.qml:162
 #, kde-format
 msgid "Available"
 msgstr "Kullanılabilir"
 
-#: qml/Main.qml:138
+#: qml/Main.qml:164
 #, kde-format
 msgid "Connected"
 msgstr "Bağlı"
 
-#: qml/Main.qml:143
+#: qml/Main.qml:169
 #, kde-format
 msgid "No devices found"
 msgstr "Hiçbir aygıt bulunamadı"
 
-#: qml/Main.qml:216
+#: qml/Main.qml:248
 #, kde-format
 msgctxt "@action:button"
 msgid "Settings"
 msgstr "Ayarlar"
 
-#: qml/Main.qml:231
+#: qml/Main.qml:263
 #, kde-format
 msgid "Settings"
 msgstr "Ayarlar"
@@ -336,20 +353,53 @@ msgstr "Sağ Tık"
 msgid "Multimedia Controls"
 msgstr "Çoklu Ortam Denetimleri"
 
-#: qml/mpris.qml:68
+#: qml/mpris.qml:66
 #, kde-format
 msgid "No players available"
 msgstr "Oynatıcı bulunamadı"
 
-#: qml/mpris.qml:128
+#: qml/mpris.qml:126
 #, kde-format
 msgid "%1 - %2"
 msgstr "%1 — %2"
 
-#: qml/PluginSettings.qml:140
+#: qml/NotificationPanel.qml:21
 #, kde-format
-msgid "Configure plugin"
-msgstr "Eklentiyi Yapılandır"
+msgctxt "@title:window"
+msgid "Notifications"
+msgstr "Bildirimler"
+
+#: qml/NotificationPanel.qml:33
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "No notifications"
+msgstr "Bildirim yok"
+
+#: qml/NotificationPanel.qml:173
+#, kde-format
+msgid "Reply"
+msgstr "Yanıtla"
+
+#: qml/NotificationPanel.qml:188
+#, kde-format
+msgid "Dismiss"
+msgstr "At"
+
+#: qml/NotificationPanel.qml:215
+#, kde-format
+msgid "Cancel"
+msgstr "İptal"
+
+#: qml/NotificationPanel.qml:233
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "Reply to %1…"
+msgstr "%1 kişisini yanıtla…"
+
+#: qml/NotificationPanel.qml:252
+#, kde-format
+msgid "Send"
+msgstr "Gönder"
 
 #: qml/presentationRemote.qml:22
 #, kde-format
@@ -378,7 +428,7 @@ msgstr "Komutları düzenle"
 msgid "You can edit commands on the connected device"
 msgstr "Bağlı aygıttaki komutları düzenleyebilirsiniz"
 
-#: qml/runcommand.qml:53
+#: qml/runcommand.qml:51
 #, kde-format
 msgid "No commands defined"
 msgstr "Tanımlanmış komut yok"
@@ -403,7 +453,7 @@ msgstr "Arka Uçlar"
 #: qml/Settings.qml:72
 #, kde-format
 msgid "About KDE Connect"
-msgstr "KDE Bağlan Hakkında"
+msgstr "KDE Connect Hakkında"
 
 #: qml/Settings.qml:80
 #, kde-format
@@ -425,13 +475,13 @@ msgstr "Seçili Aygıt Yok"
 #, kde-format
 msgctxt "@info"
 msgid "Make sure to install KDE Connect on your other devices."
-msgstr "Diğer aygıtlarınızda KDE Bağlan’ın kurulu olduğundan emin olun."
+msgstr "Diğer aygıtlarınızda KDE Connect’in kurulu olduğundan emin olun."
 
 #: qml/WelcomePage.qml:44
 #, kde-format
 msgctxt "@title:context"
 msgid "KDE Connect Android App"
-msgstr "KDE Bağlan Android Uygulaması"
+msgstr "KDE Connect Android Uygulaması"
 
 #: qml/WelcomePage.qml:51
 #, kde-format
@@ -449,12 +499,15 @@ msgstr "Play Store"
 #, kde-format
 msgctxt "@title:context"
 msgid "KDE Connect iOS App"
-msgstr "KDE Bağlan iOS Uygulaması"
+msgstr "KDE Connect iOS Uygulaması"
 
 #: qml/WelcomePage.qml:69
 #, kde-format
-msgid "Apple Store"
-msgstr "Apple Store"
+msgid "App Store"
+msgstr "App Store"
+
+#~ msgid "Configure plugin"
+#~ msgstr "Eklentiyi Yapılandır"
 
 #~ msgid ""
 #~ "If you are having problems, visit the <a href=\"https://userbase.kde.org/"
@@ -464,6 +517,10 @@ msgstr "Apple Store"
 #~ "Sorunlar yaşıyorsanız yardım için <a href=\"https://userbase.kde.org/"
 #~ "KDEConnect\"><span style=\" text-decoration: underline;\">KDE Bağlan "
 #~ "topluluk vikisine</span></a> başvurun."
+
+#~ msgctxt "@title:window"
+#~ msgid "Active Notifications"
+#~ msgstr "Etkin Bildirimler"
 
 #~ msgid "@action:button"
 #~ msgstr "@action:button"

@@ -135,6 +135,13 @@ bool SftpPlugin::startBrowsing()
 
 void SftpPlugin::receivePacket(const NetworkPacket &np)
 {
+    if (np.has(QStringLiteral("serverRunning"))) {
+        if (!np.get<bool>(QStringLiteral("serverRunning")) && m_mounter) {
+            m_mounter->restart();
+        }
+        return;
+    }
+
     if (np.has(QStringLiteral("errorMessage"))) {
         const QString errorMessage = np.get<QString>(QStringLiteral("errorMessage"));
         if (m_mounter) {
@@ -146,7 +153,7 @@ void SftpPlugin::receivePacket(const NetworkPacket &np)
     }
 
     // Note: for Windows, a password field is also expected. See the expectedFields definition in sftpplugin-win.cpp
-    static const QSet<QString> expectedFields{QStringLiteral("user"), QStringLiteral("port"), QStringLiteral("path"), QStringLiteral("password")};
+    static const QSet<QString> expectedFields{QStringLiteral("user"), QStringLiteral("port"), QStringLiteral("path")};
     const QStringList receivedFieldsList = np.body().keys();
     const QSet<QString> receivedFields(receivedFieldsList.begin(), receivedFieldsList.end());
     if (!(expectedFields - receivedFields).isEmpty()) {

@@ -7,7 +7,6 @@
 #include <KLocalizedString>
 
 #include <QApplication>
-#include <QCheckBox>
 #include <QCommandLineParser>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -44,7 +43,6 @@ bool pickApp(MirrorOptions &options)
 {
     QDialog dialog;
     auto *search = new QLineEdit(&dialog);
-    auto *showSystem = new QCheckBox(i18n("Show system apps"), &dialog);
     auto *list = new QListWidget(&dialog);
     auto *status = new QLabel(i18n("Loading the apps from your phone…"), &dialog);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
@@ -66,7 +64,6 @@ bool pickApp(MirrorOptions &options)
     list->setSortingEnabled(true);
     auto *layout = new QVBoxLayout(&dialog);
     layout->addWidget(search);
-    layout->addWidget(showSystem);
     layout->addWidget(list, 1);
     layout->addWidget(status);
     layout->addWidget(buttons);
@@ -76,7 +73,7 @@ bool pickApp(MirrorOptions &options)
         for (int i = 0; i < list->count(); ++i) {
             QListWidgetItem *item = list->item(i);
             const bool matches = item->text().contains(needle, Qt::CaseInsensitive) || item->toolTip().contains(needle, Qt::CaseInsensitive);
-            item->setHidden(!matches || (item->data(Qt::UserRole).toBool() && !showSystem->isChecked()));
+            item->setHidden(!matches);
         }
     };
     auto populate = [&] {
@@ -87,7 +84,6 @@ bool pickApp(MirrorOptions &options)
             const QJsonObject app = it.value().toObject();
             const QPixmap icon = decodeIcon(app.value("icon"_L1));
             auto *item = new QListWidgetItem(icon.isNull() ? QIcon::fromTheme(u"application-x-executable"_s) : QIcon(icon), app.value("label"_L1).toString(it.key()), list);
-            item->setData(Qt::UserRole, app.value("system"_L1).toBool());
             item->setToolTip(it.key());
             items.insert(it.key(), item);
         }
@@ -104,7 +100,6 @@ bool pickApp(MirrorOptions &options)
     };
 
     QObject::connect(search, &QLineEdit::textChanged, &dialog, filter);
-    QObject::connect(showSystem, &QCheckBox::toggled, &dialog, filter);
     QObject::connect(list, &QListWidget::itemActivated, &dialog, &QDialog::accept);
     QObject::connect(search, &QLineEdit::returnPressed, &dialog, [&] {
         for (int i = 0; i < list->count(); ++i) {
@@ -123,7 +118,6 @@ bool pickApp(MirrorOptions &options)
             const QString package = value["package"_L1].toString();
             QJsonObject app = apps.value(package).toObject();
             app.insert(u"label"_s, value["label"_L1]);
-            app.insert(u"system"_s, value["system"_L1]);
             if (!app.contains("icon"_L1)) {
                 missingIcons << package;
             }

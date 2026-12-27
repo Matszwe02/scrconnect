@@ -204,7 +204,6 @@ class ScreenMirrorPlugin : ScrcpyPlugin() {
         if (iconsFor == null) {
             return reply(APPS, "apps", apps) {
                 put("label", it.loadLabel(pm).toString())
-                put("system", it.flags and ApplicationInfo.FLAG_SYSTEM != 0)
             }
         }
         apps.filter { it.packageName in iconsFor }.chunked(20).forEach { batch ->

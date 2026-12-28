@@ -5,6 +5,9 @@
  */
 
 #include "clipboardlistener.h"
+#ifdef Q_OS_LINUX
+#include "clipboardportal.h"
+#endif
 #include "filetransferjob.h"
 #include "plugin_clipboard_debug.h"
 
@@ -52,7 +55,11 @@ void ClipboardListener::refreshContent(const QVariant &content, ClipboardListene
 }
 
 ClipboardListener::ClipboardListener()
+#ifdef Q_OS_LINUX
+    : clipboard(ClipboardPortal::systemClipboard())
+#else
     : clipboard(KSystemClipboard::instance())
+#endif
 {
 #ifdef Q_OS_MAC
     connect(&m_clipboardMonitorTimer, &QTimer::timeout, this, [this]() {

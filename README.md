@@ -17,6 +17,8 @@ Flatpak, AppImage or tarball for the computer (x86_64 Linux; glibc 2.39+ except 
 (TCP and UDP) in the computer's firewall and pair the devices. Then follow the ADB setup in the phone app: most of the
 features above need it.
 
+On Wayland, the Flatpak asks for remote control permission: that is how it gets access to the clipboard.
+
 Camera sharing and Share input devices are off by default: turn them on in the plugin settings. Shortcuts are listed in
 the Screen mirroring settings on the computer.
 

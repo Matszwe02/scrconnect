@@ -9,6 +9,7 @@
 #include "../scrcpyprotocol.h"
 
 #include <KLocalizedString>
+#include <KUrlMimeData>
 
 #include <QApplication>
 #include <QClipboard>
@@ -110,7 +111,9 @@ void MirrorDrag::enter(const QMimeData *mime, QPointF position, const QString &s
     m_position = position;
     m_sessionId = sessionId;
     m_files.clear();
-    for (const QUrl &url : mime->urls()) {
+    // Not mime->urls(): on Wayland, Qt 6.12 can return the file transfer portal's key instead of the files
+    const QList<QUrl> urls = KUrlMimeData::urlsFromMimeData(mime);
+    for (const QUrl &url : urls) {
         if (url.isLocalFile()) {
             m_files << url.toLocalFile();
         }

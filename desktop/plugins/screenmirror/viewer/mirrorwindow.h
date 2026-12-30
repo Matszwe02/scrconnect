@@ -14,6 +14,8 @@
 #include <QVariantMap>
 #include <QWidget>
 
+#include <optional>
+
 #include "../scrcpyprotocol.h"
 #include "../videodecoder.h"
 #include "dbusinterfaces.h"
@@ -88,6 +90,7 @@ private:
     void send(const QByteArray &message);
     void sendKey(int keycode, bool down, int meta = 0);
     void sendTouch(quint8 action, QPointF position);
+    void sendHover();
     void mouseButton(QMouseEvent *event, bool down);
     void setScreenOff(bool off);
     void fitToPicture();
@@ -117,6 +120,9 @@ private:
     qreal m_scale = 1; // the session's: the phone cannot change a display's density later
     QString m_message;
     bool m_touching = false;
+    bool m_fingerDown = false; // on the phone: a drag can hold it after the button is released
+    std::optional<QPointF> m_hover; // not sent yet
+    QTimer m_hoverTimer;
     bool m_screenOff = false;
     // Wayland: a KWin script places the window and returns it to the phone at the edge
     bool m_kwinTried = false;

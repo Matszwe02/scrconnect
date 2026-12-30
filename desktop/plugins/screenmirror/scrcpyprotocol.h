@@ -51,6 +51,7 @@ namespace Android
 constexpr quint8 ActionDown = 0;
 constexpr quint8 ActionUp = 1;
 constexpr quint8 ActionMove = 2;
+constexpr quint8 ActionHoverMove = 7;
 constexpr int KeycodeHome = 3;
 constexpr int KeycodeBack = 4;
 constexpr qint32 ButtonSecondary = 2;
@@ -59,7 +60,7 @@ constexpr int KeycodeAppSwitch = 187;
 
 QByteArray injectKeycode(quint8 action, int keycode, int metaState = 0);
 QByteArray injectText(const QString &text);
-// button 0: a finger; else a mouse button
+// button 0: a finger, or the mouse when hovering; else a mouse button
 QByteArray injectTouch(quint8 action, QPoint position, QSize frameSize, qint32 button = 0);
 QByteArray injectScroll(QPoint position, QSize frameSize, float h, float v);
 QByteArray backOrScreenOn(quint8 action);

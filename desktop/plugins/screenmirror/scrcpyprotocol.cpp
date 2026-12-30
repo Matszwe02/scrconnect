@@ -150,8 +150,9 @@ QByteArray injectText(const QString &text)
 
 QByteArray injectTouch(quint8 action, QPoint position, QSize frameSize, qint32 button)
 {
-    const bool pressed = action != Android::ActionUp;
-    return message(2, action, quint64(button ? -1 : -2), Position{position, frameSize}, quint16(pressed ? 0xffff : 0), button, qint32(pressed ? qMax(button, 1) : 0));
+    const bool hover = action == Android::ActionHoverMove;
+    const bool pressed = action != Android::ActionUp && !hover;
+    return message(2, action, quint64(button || hover ? -1 : -2), Position{position, frameSize}, quint16(pressed ? 0xffff : 0), button, qint32(pressed ? qMax(button, 1) : 0));
 }
 
 QByteArray injectScroll(QPoint position, QSize frameSize, float h, float v)

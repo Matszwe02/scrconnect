@@ -32,6 +32,7 @@ namespace
 const QString kKWin = u"org.kde.KWin"_s;
 const QSize kMinimumSize(200, 200);
 constexpr int kResizeThrottleMs = 100;
+constexpr int kHoverThrottleMs = 16;
 // Qt key -> Android keycode, for the keys that do not produce text
 const QHash<int, int> kKeys = {
     {Qt::Key_Return, 66},
@@ -156,6 +157,7 @@ MirrorWindow::MirrorWindow(const MirrorOptions &options)
     setAttribute(Qt::WA_OpaquePaintEvent);
     setFocusPolicy(Qt::StrongFocus);
     setAcceptDrops(true);
+    setMouseTracking(true);
     setMinimumSize(kMinimumSize);
     resize(appMode() ? QSize(1024, 720) : QSize(405, 900));
 
@@ -192,6 +194,7 @@ MirrorWindow::MirrorWindow(const MirrorOptions &options)
         m_stale = false;
         update();
     });
+    setUp(m_hoverTimer, kHoverThrottleMs, &MirrorWindow::sendHover);
     setUp(m_hintTimer, 0, [this] {
         m_hint.clear();
         update();
@@ -320,6 +323,7 @@ void MirrorWindow::endSession(const QString &message)
 {
     m_ended = true;
     m_touching = false;
+    m_fingerDown = false;
     setMessage(message + u"\n\n"_s + i18n("Click here or press a key to try again."));
 }
 
@@ -572,8 +576,20 @@ void MirrorWindow::sendKey(int keycode, bool down, int meta)
 
 void MirrorWindow::sendTouch(quint8 action, QPointF position)
 {
+    if (action == Scrcpy::Android::ActionDown || action == Scrcpy::Android::ActionUp) {
+        m_fingerDown = action == Scrcpy::Android::ActionDown;
+    }
     if (!m_frameSize.isEmpty()) {
         send(Scrcpy::injectTouch(action, framePosition(position), m_frameSize));
+    }
+}
+
+void MirrorWindow::sendHover()
+{
+    const auto position = std::exchange(m_hover, std::nullopt);
+    if (position && !m_fingerDown) { // with a finger down it would count as a second one
+        sendTouch(Scrcpy::Android::ActionHoverMove, *position);
+        m_hoverTimer.start();
     }
 }
 
@@ -602,6 +618,7 @@ void MirrorWindow::mousePressEvent(QMouseEvent *event)
         start();
         return;
     }
+    m_hover.reset();
     mouseButton(event, true);
 }
 
@@ -610,6 +627,11 @@ void MirrorWindow::mouseMoveEvent(QMouseEvent *event)
     if (m_touching) {
         sendTouch(Scrcpy::Android::ActionMove, event->position());
         m_dragOut->move(m_sessionId, event->position(), !QRectF(rect()).adjusted(-24, -24, 24, 24).contains(event->position()));
+    } else if (event->buttons() == Qt::NoButton && pictureRect().contains(event->position())) {
+        m_hover = event->position();
+        if (!m_hoverTimer.isActive()) {
+            sendHover();
+        }
     }
 }
 
